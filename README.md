@@ -8,12 +8,19 @@
 <p align="center"><b>One firmware for the M-VAVE FM-1. Many synths.</b></p>
 
 <p align="center">
-  <a href="https://github.com/joakimeriksson/fm1-dock/releases/latest"><img src="https://img.shields.io/github/v/release/joakimeriksson/fm1-dock" alt="Latest release"></a>
+  <a href="https://github.com/wave00066/fm1-dock/releases/latest"><img src="https://img.shields.io/github/v/release/wave00066/fm1-dock?label=this%20fork" alt="Latest release of this fork"></a>
   <a href="LICENSING.md"><img src="https://img.shields.io/badge/licence-GPL--3.0--only-blue" alt="Licence: GPL-3.0-only"></a>
 </p>
 
 <p align="center">
-  <a href="https://joakimeriksson.github.io/fm1-dock/"><b>The page</b></a>:
+  <a href="#install-this-fork"><b>Install this fork</b></a> ·
+  <a href="#recording-on-a-computer-this-fork">record on a computer</a> ·
+  <a href="#usb-host-this-fork">USB HOST</a> ·
+  <a href="#the-modules">the modules</a>
+</p>
+
+<p align="center">
+  Upstream's <a href="https://joakimeriksson.github.io/fm1-dock/"><b>page</b></a>:
   <a href="https://joakimeriksson.github.io/fm1-dock/#install">install</a> ·
   <a href="https://joakimeriksson.github.io/fm1-dock/guide.html"><b>the player's guide</b></a> ·
   <a href="https://joakimeriksson.github.io/fm1-dock/#modules">the catalog</a> ·
@@ -24,32 +31,34 @@
   <a href="ROADMAP.md">the roadmap</a>
 </p>
 
-> **This is a fork** of [joakimeriksson/fm1-dock](https://github.com/joakimeriksson/fm1-dock) that adds
-> **[USB HOST](#usb-host-this-fork)**: the FM-1's USB-C port as the host of a USB MIDI keyboard, controller or
-> synth, on at every power-on and switched off in OPTIONS. Everything else is fm1-dock's, and its page, catalog and
-> installer are upstream's. **The USB host code has passed its tests on a computer, against a model of the USB
-> controller. It has not yet been run on an FM-1 by this fork.**
+> **This is a fork** of [joakimeriksson/fm1-dock](https://github.com/joakimeriksson/fm1-dock) for the M-VAVE FM-1.
+> It adds:
 >
-> To install it, take `fm1-dock-…-usbhost….fwsc` from **this fork's** Releases and write it with
-> `python3 tools/fm1_install.py <file>.fwsc` (below); upstream's page installs upstream's fm1-dock, without USB HOST.
-> Modules, settings and presets stay, and upstream's catalog adds modules to it as to any fm1-dock.
+> | since | what |
+> | --- | --- |
+> | `v0.8.2-usbhost1` | **[USB HOST](#usb-host-this-fork)**: the USB-C port as the host of a USB MIDI keyboard, controller or synth |
+> | `v0.8.2-usbhost2` | **HYP-1** as a module, and another package: HYP-1, FM-106, FM6, PROPHET and the sine |
+> | `v0.8.2-usbhost3` | **[USB MAC](#recording-on-a-computer-this-fork)**: the interface order some Macs need to show the FM-1's USB audio input |
+> | `v0.8.2-usbhost4` | **[REC MUTE](#recording-on-a-computer-this-fork)**: the FM-1 silent while a computer records it |
 >
-> **HYP-1 comes with it.** The FM-1's package is **HYP-1**, FM-106, FM6, PROPHET and the sine (328 of its 332 KiB).
-> OberVave, CS-1 and Scintilla are no longer in the package; this fork's releases carry `obervave.dock`, `cs1.dock`
-> and `scintilla.dock`, added like any module (the page's console: **Choose .dock…**, or
-> `tools/dock.py deploy obervave.dock`) into the 296 KiB of the added modules, where OberVave, CS-1 and FMINI-1 fit
-> together with 24 KiB to spare. The SMK-37's packages are upstream's. HYP-1 is
-> [RustyPawz's hypnotic techno and acid machine](https://github.com/RustyPawz/fm1-HYP1) (RedtailWorks, 1.5.0), a whole
-> firmware of its own, here as a module (`modules/hyp/`): its app and engine unchanged but for a module's RAM. What
-> differs from HYP-1 alone: **HOME held 1.5 s** opens fm1-dock's module list (a short HOME is HYP-1's TEMPO page);
-> MASTER, USB audio, MIDI THRU, Bluetooth and USB HOST are fm1-dock's; its saved pieces are kept in fm1-dock's store,
-> not where HYP-1 alone keeps them (they do not carry over); the performance FX's ring is 0.5 s where HYP-1 has 0.95
-> (beat repeat's longest loop is a quarter note, reverse plays back half a second), and the reverb's delay lines are
-> 16-bit; no update mode on OCT− + OCT+ and no panel setup page (the host's). **Not yet played on an FM-1.**
+> **How far it has been tried**, on one FM-1: the releases up to `usbhost2` were installed and reported working
+> (HYP-1, FM6 and PROPHET among them); with `usbhost3`, USB audio into Ableton Live works at 48 kHz. **Not yet
+> confirmed:** USB HOST with each kind of device, and REC MUTE. USB HOST, USB MAC and REC MUTE are the FM-1's only.
+>
+> Upstream's page and its install button write upstream's fm1-dock, **without** these additions. Modules, settings and
+> presets stay when you move between the two, and upstream's catalog adds modules to this fork as to any fm1-dock.
+
+**HYP-1** is [RustyPawz's hypnotic techno and acid machine](https://github.com/RustyPawz/fm1-HYP1) (RedtailWorks,
+1.5.0), a whole firmware of its own, here as a module (`modules/hyp/`): its app and engine unchanged but for a module's
+RAM. What differs from HYP-1 alone: **HOME held 1.5 s** opens fm1-dock's module list (a short HOME is HYP-1's TEMPO
+page); MASTER, USB audio, MIDI THRU, Bluetooth and USB HOST are fm1-dock's; its saved pieces are kept in fm1-dock's
+store, not where HYP-1 alone keeps them (they do not carry over); the performance FX's ring is 0.5 s where HYP-1 has
+0.95 (beat repeat's longest loop is a quarter note, reverse plays back half a second), and the reverb's delay lines are
+16-bit; no update mode on OCT− + OCT+ and no panel setup page (the host's).
 
 fm1-dock is installed once. The synths are modules in its flash: hold HOME, pick another one, play. No reinstall.
-Fifteen synths so far, each its author's own code: three come with it (and a sine), twelve more go in from the page
-with one click, and out again. Every one can be tried first, without an FM-1: its card's **Try it** runs it in the emulator on the page. Your own module deploys the same way, over USB in seconds, and when something goes wrong, the log, the
+Twenty synths so far, each its author's own code: in this fork's FM-1 package four come with it (and a sine), and the
+others go in as modules, and out again. Every one can be tried first, without an FM-1: its card's **Try it** runs it in the emulator on the page. Your own module deploys the same way, over USB in seconds, and when something goes wrong, the log, the
 crash record and the render load are one click away in the browser. It also runs on the M-Vave SMK-37 keyboards.
 
 <p align="center">
@@ -68,37 +77,62 @@ crash record and the render load are one click away in the browser. It also runs
   <img src="docs/media/screen_sine.png" width="132" alt="SINE: the note C4">
 </p>
 
-## Install
+## Install (this fork)
 
-1. Open **[the page](https://joakimeriksson.github.io/fm1-dock/#install)** in Chrome or Edge on a computer, plug in
-   the FM-1 with a USB data cable and press **Connect over USB**. Nothing is written until you press a button.
-2. Press **Install fm1-dock**. CS-1, Scintilla, OberVave and the sine come with it. Coming from an older fm1-dock,
-   your added modules, settings and presets stay.
-3. **Add** the modules you want from [the catalog](https://joakimeriksson.github.io/fm1-dock/#modules). Then hold
-   HOME on the FM-1, pick a synth and play.
-
-Every release is built from this source and signed on GitHub by the Firmware Hub's shared workflow
-([zvenson/fm1-build](https://github.com/zvenson/fm1-build)), so each package carries a build attestation:
-
-```sh
-gh attestation verify fm1-dock-0.7.fwsc -R joakimeriksson/fm1-dock --signer-repo zvenson/fm1-build
-```
-
-fm1-dock is also on the [FM-1 Firmware Hub](https://thefirmwarehub.com/#fw-fm1dock), its card with the current release.
-
-Without a browser, download `fm1-dock-X.Y.fwsc` from the [latest release](https://github.com/joakimeriksson/fm1-dock/releases/latest)
-and install it over USB:
+1. From **[this fork's Releases](https://github.com/wave00066/fm1-dock/releases/latest)** download
+   **`fm1-dock-0.8.2-usbhostN.fwsc`** (the file **without** `smk37` in its name is the FM-1's). For the installer, get
+   [tools/fm1_install.py](tools/fm1_install.py) too.
+2. Close the programs that use MIDI (the DAW, browser tabs).
+3. Switch the FM-1 off, plug it into the computer with a USB **data** cable, **then switch it on**: the USB HOST line
+   reads **PC**. (Or set **OPTIONS > USB HOST** to OFF.)
+4. Install:
 
 ```sh
 pip3 install mido python-rtmidi
-python3 tools/fm1_install.py fm1-dock-0.7.fwsc   # asks before it writes, restarts into fm1-dock
+python3 fm1_install.py fm1-dock-0.8.2-usbhostN.fwsc    # Windows: python; it asks before it writes
 ```
 
-**M-Vave SMK-37** (Pro, Elite, MKE-P37) and Donner Starrykey 37 Play: read [SMK37.md](SMK37.md) first. Each model has
-its own package; the installers refuse an FM-1 package on an SMK-37, and the other way round.
+**`FM-1 not found`, `MIDI inputs: (none)`:** the computer does not see the FM-1. Most often the cable was plugged in
+after power-on, with the port already a USB host (step 3). Otherwise try another data cable and port, without a hub,
+or switch on holding **OCT−** (the USB rescue) and run the installer again.
 
-Back to any other firmware, or the official one, with the [FM-1 Firmware Hub](https://fm1.designburgapps.com) in
-Chrome or Edge: fm1-dock answers the hub's updater like every firmware there. Installing firmware is at your own risk.
+**Going back:** install an earlier release the same way, or any other firmware with the
+[FM-1 Firmware Hub](https://fm1.designburgapps.com). Installing firmware is at your own risk.
+
+Releases are built from this source on GitHub by the Firmware Hub's shared workflow
+([zvenson/fm1-build](https://github.com/zvenson/fm1-build)), with a build attestation:
+
+```sh
+gh attestation verify fm1-dock-0.8.2-usbhostN.fwsc -R wave00066/fm1-dock --signer-repo zvenson/fm1-build
+```
+
+**Upstream's fm1-dock** (without this fork's additions) installs from
+[upstream's page](https://joakimeriksson.github.io/fm1-dock/#install) in Chrome or Edge.
+
+**M-Vave SMK-37** (Pro, Elite, MKE-P37) and Donner Starrykey 37 Play: read [SMK37.md](SMK37.md) first. Each model has
+its own package; the installers refuse an FM-1 package on an SMK-37, and the other way round. The SMK-37 packages
+carry upstream's modules.
+
+## Recording on a computer (this fork)
+
+The FM-1 is a USB audio input (stereo, 44.1 or 48 kHz) and a USB MIDI port on one cable. The audio is the FM-1's one
+mix, as the speaker plays it; separate tracks are possible only over MIDI.
+
+1. Plug in the cable, then switch the FM-1 on (the USB HOST line reads **PC**).
+2. **Mac:** in Audio MIDI Setup, **Felucca** (the FM-1's USB name) shows 2 inputs; pick 44.1 or 48 kHz.
+3. **In the DAW** (Ableton Live): input **Felucca**, output your headphones or interface, an audio track from its
+   inputs 1/2, **Monitor: In**, a small buffer (128 samples). If you listen on the FM-1 itself, set **Monitor: Off**.
+4. **MASTER** also sets the recorded level.
+
+On Windows, the FM-1 as input and another device as output with a short delay needs a driver that joins the two (for
+example ASIO4ALL or FlexASIO).
+
+| OPTIONS | |
+| --- | --- |
+| **USB MAC** | **ON by default**, kept. Some Macs (macOS 13–15) show the FM-1's MIDI port but no audio input; ON puts the audio streaming interface before the MIDI one (felucca-bsp's `FELUCCA_UAC_MIDI_LAST` layout; MIDI stays listed, 44.1 and 48 kHz). It applies to every computer, as the FM-1 cannot tell them apart; OFF: the usual order. A change restarts the USB connection at once. Windows may set the FM-1 up again and rename its input. **OCT+ at power-on** keeps the usual order that time (**HELD**). |
+| **REC MUTE** | OFF by default, kept. ON: while a computer takes the USB audio, the FM-1's **speaker and headphone output** are silent, to listen on the computer only; the recording is unchanged. The sound is back when the stream stops (the program closed) or the cable is out. |
+
+Without REC MUTE, a plug in the FM-1's headphone socket switches its speaker off.
 
 ## New add-ons
 
@@ -152,20 +186,30 @@ core, the master EQ, the MIDI options and five modules.
 Each module is its author's own code, taken by a `take.py` (or wrapped) and changed only where a module's 272 KiB of
 RAM needs it. The originals are linked; their manuals apply.
 
-**In the package:**
+**In this fork's FM-1 package:**
+
+| | by | voices | size | |
+| --- | --- | --- | --- | --- |
+| **HYP-1** | RustyPawz (RedtailWorks) | its own parts and drums | 152 KiB | Hypnotic techno and acid: a breathing pad, a deep drone, a generative 303 line and a bed of grain over drums you sequence, in ten pieces. [The original](https://github.com/RustyPawz/fm1-HYP1). |
+| **FM-106** | PatttF | 6, three on the second core | 100 KiB | The Roland Juno-106: the 128 factory presets, its BBD chorus, arpeggiator and sequencer. [The original](https://github.com/PatttF/fm-106), its app and DSP unchanged. |
+| **FM6** | Kerem Kilic (Melodee) | 16, half on the second core (10 on one core) | 42 KiB | A DX7-style six-operator FM synth on Melodee's engine: 32 algorithms, feedback, DX7 envelopes, key scaling, LFO and pitch envelope, three renderers (MODERN, MARK I, OPL); the 24 voices of its own (Melodee's and Felucca's), a page per operator. No Yamaha voices are included: send your own DX7 SysEx (a 32-voice bank or single voices) with `tools/dock.py send FILE.syx`. [The original](https://github.com/keremimo/melodee), its engine unchanged. |
+| **PROPHET** | Kerem Kilic (Melodee) | 8, half on the second core (5 on one core) | 31 KiB | A Prophet-5 Rev 4 on Melodee's engine: band-limited oscillators, Poly-Mod, two filter characters, both envelopes, glide, unison and Vintage; INIT and eight patches of its own. Sequential's factory programs are not included: send your own bank with `tools/dock.py send FILE.syx`. [The original](https://github.com/keremimo/melodee), its engine unchanged. |
+| **SINE** | zvenson (Dinghy) | 4 | in the host | Dinghy's sine: the fallback when a module fails, and the smallest module to copy. |
+
+**As files on this fork's releases** (`cs1.dock`, `obervave.dock`, `scintilla.dock`; in upstream's and the SMK-37's
+packages). Add them with upstream's page console (**Choose .dock…**) or `tools/dock.py deploy obervave.dock`. OberVave,
+CS-1 and FMINI-1 fit the added modules' room together, with 24 KiB to spare.
 
 | | by | voices | size | |
 | --- | --- | --- | --- | --- |
 | **CS-1** | twochannels | 8, two layers each | 52 KiB | A CS-80-style polysynth: two layers, its tone bars, effects and user presets, velocity and aftertouch from the keys. Half its voices on the second core. [The original](https://github.com/twochannels/CS-1). |
 | **Scintilla** | Joakim Eriksson | 8 | 58 KiB | The 1981 Elka Synthex: all 80 factory patches, the laser harp ("Ring mod.") among them. Half its voices on the second core. [Its page](https://joakimeriksson.github.io/scintilla-fm1/). |
 | **OberVave** | zvenson | 8, shared by four tracks | 149 KiB | A four-track analog-style poly with arpeggiator, sequencer and effects. [The original](https://github.com/zvenson/obervave). |
-| **SINE** | zvenson (Dinghy) | 4 | in the host | Dinghy's sine: the fallback when a module fails, and the smallest module to copy. |
 
 **Added with one click on [the page](https://joakimeriksson.github.io/fm1-dock/#modules)**, or with `tools/dock.py deploy`:
 
 | | by | voices | size | |
 | --- | --- | --- | --- | --- |
-| **FM-106** | PatttF | 6, three on the second core | 100 KiB | The Roland Juno-106: the 128 factory presets, its BBD chorus, arpeggiator and sequencer. [The original](https://github.com/PatttF/fm-106), its app and DSP unchanged. |
 | **MONK-1** | Charles Vestal | 1, up to 10 in unison | 240 KiB | Twelve singers on MonkSynth's formant voice, the mouth following the vowel; velocity and pressure from the keys. [The original](https://charlesvestal.github.io/fm1-monk/), unchanged in sound and screen (smaller buffers). |
 | **FiMba-1** | Adam Sowers | 16 tines | 84 KiB | A kalimba by modal synthesis: tines on the white keys, thumb-roll chords on the black; its body, buzzers, the sound hole's wah under the keys' pressure, delay, plate reverb and tape. [The original](https://jadamsowers.github.io/fm1-fimba/), its screen drawn in strips. |
 | **GATOR** | npi3pak | 1 (mono) | 185 KiB | A macro oscillator on Emilie Gillet's Plaits DSP: 24 models in 3 banks, a low-pass gate, two LFOs, an 8-slot modulation matrix and 16 presets. Not affiliated with Mutable Instruments. [The original](https://npi3pak.github.io/fm1-gator/). |
@@ -174,13 +218,13 @@ RAM needs it. The originals are linked; their manuals apply.
 | **AMB-1** | Charles Vestal | 4 pads, 6 bells, a bass, 3 drums | 76 KiB | A generative ambient machine after *Music for Airports*: it plays itself while you tend it. [The original](https://charlesvestal.github.io/fm1-amb/), its code unchanged. |
 | **FoMni** | Charles Vestal | 16 strings, a 3-note chord, a bass | 139 KiB | A chord harp after the Omnichord: chords on the black keys, strummed on the white ones, with a rhythm box. [The original](https://charlesvestal.github.io/fm1-fomni/), its code unchanged. |
 | **ARTIHIVE** | KHAV | 8, as four FM pairs | 84 KiB | An experimental drone and polyphonic synth: four interacting FM pairs on the white keys (DRONE) or all 27 keys (POLY), a Hyper LFO, stereo motion, a modulated two-line delay, distortion, compression, mutation and an arpeggiator. [The original](https://github.com/KHAVld/ARTIHIVE), its app and DSP unchanged; here its delay lines are 1 s (2 s there) and its six textured themes are plain. |
-| **PROPHET** | Kerem Kilic (Melodee) | 8, half on the second core (5 on one core) | 31 KiB | A Prophet-5 Rev 4 on Melodee's engine: band-limited oscillators, Poly-Mod, two filter characters, both envelopes, glide, unison and Vintage; INIT and eight patches of its own. Sequential's factory programs are not included: send your own bank with `tools/dock.py send FILE.syx`. [The original](https://github.com/keremimo/melodee), its engine unchanged. |
-| **FM6** | Kerem Kilic (Melodee) | 16, half on the second core (10 on one core) | 42 KiB | A DX7-style six-operator FM synth on Melodee's engine: 32 algorithms, feedback, DX7 envelopes, key scaling, LFO and pitch envelope, three renderers (MODERN, MARK I, OPL); the 24 voices of its own (Melodee's and Felucca's), a page per operator. No Yamaha voices are included: send your own DX7 SysEx (a 32-voice bank or single voices) with `tools/dock.py send FILE.syx`. [The original](https://github.com/keremimo/melodee), its engine unchanged. |
 | **B3 ORGAN** | R-Jeb | every key, 91 tonewheels | 77 KiB | A tonewheel organ modelled on setBfree: nine drawbars, key click, vibrato and chorus, percussion, overdrive, reverb and a Leslie; setBfree's 110 programs and its MIDI controllers. [The original](https://github.com/R-Jeb/setBfree-fm1), its organ and screen unchanged. |
 | **Niagara Drift** | Evan Yerburgh | 2 drones | 156 KiB | A drone synth after the SOMA Lyra-8, the Moog Subharmonicon and the Stylophone DS-2: two virtual-analog drones that breathe and drift, scenes on the white keys that the keys' pressure glides into, gestures, an LFO, a delay and a reverb. [The original](https://evanyerburgh.github.io/niagara-drift/), its code unchanged but for a module's RAM: the delay reaches 270 ms (450), the knob loop keeps 2048 events (4096). |
 | **FMINI-1** | Ruppert | 1 (MONO, LEGATO) or 12 (POLY, half on the second core) | 61 KiB | FMini-1's monosynth in the style of the classic three-oscillator Moogs: three oscillators and noise into the mixer's soft overload, the 24 dB ladder with its own contour, glide and the mod wheel's vibrato; its 200 factory patches and your own, with FMini-1's own effects (DRIVE, CHORUS, a 1.5 s DELAY of seven kinds, five REVERBs) and an arpeggiator (UP, DOWN, UP-DOWN, RANDOM, AS PLAYED, 1-4 octaves, HOLD, MIDI clock). [The original](https://github.com/ruppert/fmini-1), its engine, patches and effects unchanged; its sequencer is not in the module. |
 | **KEYS** | Joakim Eriksson | 24, half on the second core (16 on one core) | 20 KiB | A clavinet, an electric piano and a piano from physical models: a plucked string after Plaits' (Emilie Gillet) with two pickups, a resonant filter or a wah and the yarn damper; eight modes of a struck tine into a magnetic pickup that barks when hit hard; two stiff strings a voice with a felt hammer, over a soundboard. Ten presets, TONE, DECAY, PICKUP or HARDNESS and VOLUME on the knobs, the keys' velocity in all three. |
 | **ATEK303** | Animatek | 1 (mono), its effects on the second core | 93 KiB | A TB-303 style acid machine: the ATEK303 voice from VCV Rack (Open303 with a diode ladder and a modelled oscillator, 14 oscillators on WAVE) and its own pattern generator, so PLAY plays a line; generate, mutate and edit up to 64 steps in a piano roll, drive, chorus or flanger, a synced ping-pong delay and a plate reverb, 12 factory presets in 32 slots. [The original](https://github.com/animatek/FM1-Animatek/tree/main/atek303), its app and DSP unchanged; here its plate keeps its lines in 16 bits. |
+
+On upstream's page, **Try it** runs a catalog module in the emulator (not HYP-1).
 
 The added modules share 296 KiB of flash on an FM-1 (416 KiB on an SMK-37, in two areas); the page's meter shows what
 fits before you add one. FM-1 SID, MONK-1, DUB-1, GATOR and Niagara Drift are large: with one of them added, only
@@ -209,8 +253,8 @@ fm1-dock starts whatever played last. The options, for every module:
 | **AFTERTOUCH** | How the keys' pressure (and an external keyboard's poly or channel aftertouch) reaches the synth: **AS IS** (default) as it comes, per key; **CHANNEL** as channel pressure; **MOD WHL** as CC 1; **FILTER** as CC 74. The last three send the hardest-pressed key's pressure, for synths that do nothing with poly pressure. The MIDI sent out stays poly |
 | **MIDI THRU** | ON: the TRS MIDI jack's input (not clock or SysEx) goes on to USB-MIDI and BLE-MIDI, and the module plays it too. OFF by default |
 | **USB HOST** (the FM-1 only; this fork) | ON (the default, and kept): the USB-C port is the host of a USB MIDI device, [below](#usb-host-this-fork). OFF: the port is always a device, as in fm1-dock |
-| **USB MAC** (the FM-1 only; this fork) | **ON by default**, kept. ON: for macOS 13–15, which otherwise show the FM-1's MIDI port but no audio input: the audio streaming interface comes before the MIDI one (felucca-bsp's `FELUCCA_UAC_MIDI_LAST` layout; MIDI stays listed, 44.1 and 48 kHz). It applies to every computer (the FM-1 cannot tell them apart); OFF: the usual order. A change restarts the USB connection at once. Windows may set the FM-1 up again and rename its input. **OCT+ at power-on** keeps the usual order that time (**HELD**). Tried on one FM-1 (release v0.8.2-usbhost3): USB audio into Ableton Live at 48 kHz works (computer and OS version not noted) |
-| **REC MUTE** (the FM-1 only; this fork) | OFF by default, kept. ON: while a computer records the FM-1's USB audio, its speaker and headphone output are silent; the recording is unchanged (MASTER still sets its level). The sound is back when the recording stops or the cable is out. Not yet tried on an FM-1 |
+| **USB MAC** (the FM-1 only; this fork) | ON (the default, and kept): the USB interface order some Macs need for the audio input, [above](#recording-on-a-computer-this-fork) |
+| **REC MUTE** (the FM-1 only; this fork) | ON: the FM-1 silent while a computer records it, [above](#recording-on-a-computer-this-fork). OFF by default, kept |
 | **ABOUT** | **SEL**: a page with the version (a release's `0.8.2 (abc1234)` with its source; any other build's is its source, git's short hash, `+` with changes not committed), the board and model, 1CPU / 2CPU, the chip, the flash chip's JEDEC id and size, the module RAM, the add-ons' free flash (all and the largest piece), the BLE address, and each module's name, version and KiB. **SELECT / PRESETS** scroll, **HOME** goes back |
 | **BLUETOOTH** | BLE-MIDI, OFF by default (below) |
 
@@ -264,7 +308,8 @@ every power-on.
 The driver is Melodee's (Kerem Kilic, Ellic Studio, with recursivefieldinstruments' enumeration and descriptor
 parsing), as ChoralRoot 0.31 (Quixotic7) carries it, where the option is never kept; ported here, with the option
 kept and the power-on check for a computer. `tests/run_usb_host.sh` runs it on a computer against a model of the USB
-controller, a keyboard, hubs, a stick and a charger. **Tried on a unit by this fork: not yet.** ChoralRoot reports
+controller, a keyboard, hubs, a stick and a charger. **On a unit:** this fork's firmware has been installed and run
+on an FM-1; which devices work on the port is not yet recorded here. ChoralRoot reports
 its own on units with two FM-1s on a cable, and not yet with keyboards or hubs.
 
 ### The second core
@@ -277,7 +322,7 @@ power-off instead of crashing again.
 
 | | |
 | --- | --- |
-| **OCT+ at power-on** | safe start: the sine only, the radio not started, the USB port a device (USB HOST held) |
+| **OCT+ at power-on** | safe start: the sine only, the radio not started, the USB port a device (USB HOST held), the usual USB order (USB MAC held) |
 | **OCT− at power-on** | the USB rescue: no sound, only the updater, for any install |
 | **HOME at power-on** | fm1-dock stays, even with a firmware in its boot slot |
 
@@ -329,7 +374,7 @@ pip3 install Pillow mido python-rtmidi
 tools/get_toolchain.sh                      # JieLi's clang for the chip, to ~/.jieli/toolchain
 git clone --depth 1 --branch AC79NN_SDK_V1.2.1_2023-12-13 \
     https://gitee.com/Jieli-Tech/fw-AC79_AIoT_SDK.git ~/fw-AC79_AIoT_SDK
-./build.sh      # -> build/fm1-dock.fwsc with CS-1, Scintilla, OberVave; the other modules as build/modules/*.dock
+./build.sh      # -> build/fm1-dock.fwsc with HYP-1, FM-106, FM6, PROPHET; the other modules as build/modules/*.dock
 ```
 
 The build fails on what would brick the FM-1. `./build.sh --board smk37` builds for the SMK-37 ([SMK37.md](SMK37.md)).
@@ -355,7 +400,7 @@ The platform underneath is Dinghy's: [docs/API.md](docs/API.md) (everything `pla
 - **The modules**: CS-1, twochannels. OberVave, zvenson. FM-106, PatttF (its DSP after
   [ultramaster_kr106](https://github.com/kayrockscreenprinting/ultramaster_kr106)). AMB-1, FoMni and MONK-1, Charles
   Vestal (MONK-1's voice: Jonathan Taylor's MonkSynth). FiMba-1, Adam Sowers. GATOR, npi3pak (Plaits and stmlib:
-  Emilie Gillet). DUB-1, sbegueria (after AMB-1). ARTIHIVE, KHAV. KEYS, Joakim Eriksson (its string's excitation, filter
+  Emilie Gillet). DUB-1, sbegueria (after AMB-1). HYP-1, RustyPawz (RedtailWorks; after AMB-1). ARTIHIVE, KHAV. KEYS, Joakim Eriksson (its string's excitation, filter
   and generator after Plaits and stmlib: Emilie Gillet). reSID: Dag Lem.
 - **The base**: [Dinghy](https://github.com/zvenson/dinghy) (zvenson), on the platform of
   [Felucca](https://github.com/hugelton/Felucca) (Leo Kuroshita, Hügelton Instruments) as
@@ -370,6 +415,8 @@ The platform underneath is Dinghy's: [docs/API.md](docs/API.md) (everything `pla
   Studio, with recursivefieldinstruments' enumeration and descriptor parsing), by way of
   [ChoralRoot](https://github.com/Quixotic7/ChoralRootFM1) 0.31 (Quixotic7); the port to fm1-dock, the kept option
   and the power-on check: this fork.
+- **USB MAC** (this fork): the interface order of felucca-bsp's `FELUCCA_UAC_MIDI_LAST`, bisected on macOS 15.8.1 by
+  darosh ([fm1-loom #7](https://github.com/charlesvestal/fm1-loom/issues/7)).
 - **The SMK-37**: genkigenki's [fm1-to-smk37](https://github.com/genkigenki/fm1-to-smk37) kit and its reference port,
   SLOOP's `smk37` branch.
 - The keys' force sensing comes from Velo, by way of CS-1. The font is Terminus (SIL OFL 1.1).
