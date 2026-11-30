@@ -36,6 +36,13 @@
 #undef FELUCCA_UAC_48K
 #define FELUCCA_UAC_48K 0
 #endif
+#ifndef FELUCCA_UAC_MAC
+#define FELUCCA_UAC_MAC 0       /* 1: usb_mac_set() picks, at run time, the interface order macOS 13-15 need */
+#endif
+#if !FELUCCA_UAC || FELUCCA_CDC
+#undef FELUCCA_UAC_MAC
+#define FELUCCA_UAC_MAC 0
+#endif
 enum { S_FADDR = 0, S_POWER = 1, S_INTRTX1 = 2, S_INTRTX2 = 3, S_INTRRX1 = 4, S_INTRRX2 = 5, S_INTRUSB = 6,
        S_INTRTX1E = 7, S_INTRTX2E = 8, S_INTRRX1E = 9, S_INTRRX2E = 10, S_INTRUSBE = 11, S_FRAME1 = 12,
        S_FRAME2 = 13, S_INDEX = 14,
@@ -282,6 +289,40 @@ static int usb_cdc_now(void) { return usb_cdc_on; }   /* (the menu: what this st
 #else
 static int usb_cdc_now(void) { return 0; }
 #endif
+#if FELUCCA_UAC_MAC
+/* USB MAC (fm1-dock OPTIONS, ON there by default; off, the descriptors above, byte for byte): macOS 13-15 show no
+ * USB audio input while the MIDI streaming interface sits between the audio control and the audio streaming ones. ON:
+ * audio control 0, audio streaming 1, MIDI 2. MIDI stays in the AC header's collection (Linux's snd-usb-audio makes
+ * a MIDI port only for a listed one), whose bytes (1, 2) so name the streaming interface first; 44.1 and 48 kHz and
+ * the endpoints as before. bcdDevice +0.08, as hosts cache descriptors per version. The layout is felucca-bsp's
+ * FELUCCA_UAC_MIDI_LAST (cd76d43; bisected by darosh on macOS 15.8.1, charlesvestal/fm1-loom #7) */
+#define MAC_HEAD_LEN 49u        /* configuration, the audio control interface, its header and terminals */
+#define MAC_AS_LEN (52u + 3u * FELUCCA_UAC_48K)                 /* the audio streaming interface's block */
+#define MAC_MIDI_LEN (CFG_LEN - MAC_HEAD_LEN - MAC_AS_LEN)      /* the MIDI streaming interface's */
+static uint8_t usb_mac_on;
+static uint8_t dev_mac[18], cfg_mac[CFG_LEN];
+static void usb_mac_build(void)
+{
+    uint8_t *as = cfg_mac + MAC_HEAD_LEN, *midi = as + MAC_AS_LEN;
+    memcpy(dev_mac, DEV_DESC, sizeof dev_mac);
+    dev_mac[12] += 0x08u;
+    memcpy(cfg_mac, CFG_DESC, MAC_HEAD_LEN);
+    memcpy(as, CFG_DESC + MAC_HEAD_LEN + MAC_MIDI_LEN, MAC_AS_LEN);
+    as[2] = as[9 + 2] = 1;                              /* bInterfaceNumber: alt 0 and alt 1 */
+    memcpy(midi, CFG_DESC + MAC_HEAD_LEN, MAC_MIDI_LEN);
+    midi[2] = 2;
+}
+#endif
+#if FELUCCA_UAC
+static uint32_t usb_as_if(void)                         /* the audio streaming interface's number now */
+{
+#if FELUCCA_UAC_MAC
+    if (usb_mac_on)
+        return 1u;
+#endif
+    return UAC_AS_IF;
+}
+#endif
 static const uint8_t STR0[4] = {4, 3, 0x09, 0x04};
 static const uint8_t STR1[] = {42, 3, 'H', 0, 0xFC, 0, 'g', 0, 'e', 0, 'l', 0, 't', 0, 'o', 0, 'n', 0, ' ', 0, 'I', 0,
                                'n', 0, 's', 0, 't', 0, 'r', 0, 'u', 0, 'm', 0, 'e', 0, 'n', 0, 't', 0, 's', 0};
@@ -302,6 +343,10 @@ static int get_desc(uint32_t wvalue, const uint8_t **d, uint16_t *l)
         if (!usb_cdc_on)
             *d = DEV_DESC_PLAIN;
 #endif
+#if FELUCCA_UAC_MAC
+        if (usb_mac_on)
+            *d = dev_mac;
+#endif
         return 1;
     case 2:
         *d = CFG_DESC;
@@ -311,6 +356,10 @@ static int get_desc(uint32_t wvalue, const uint8_t **d, uint16_t *l)
             *d = cfg_plain_get();
             *l = CFG_PLAIN_LEN;
         }
+#endif
+#if FELUCCA_UAC_MAC
+        if (usb_mac_on)
+            *d = cfg_mac;
 #endif
         return 1;
     case 3:
@@ -588,7 +637,7 @@ static void ep0_service(void)
         return;
     case 0x010B:                                        /* SET_INTERFACE: alt 0 (alt 1 for the audio stream) */
 #if FELUCCA_UAC
-        if (s[4] == UAC_AS_IF && wvalue <= 1u && usb.config) {
+        if (s[4] == usb_as_if() && wvalue <= 1u && usb.config) {
             uac_ep4_reset();
             uac_stream(wvalue);
             goto ack;
@@ -599,7 +648,7 @@ static void ep0_service(void)
         goto stall;
     case 0x810A:
 #if FELUCCA_UAC
-        if (s[4] == UAC_AS_IF) {
+        if (s[4] == usb_as_if()) {
             static uint8_t alt;
             alt = uac.alt;
             e0_send(&alt, 1, wlength);
@@ -1352,3 +1401,38 @@ static void usb_detach(void)
 #endif
     fm1_usb_off();
 }
+
+#if FELUCCA_UAC_MAC
+/* USB MAC on / off (the main loop). A host that has talked to the device already must read it anew: off the bus,
+ * and usb_retry attaches again a second later. A port that is a USB host now (usb_host.c) is not touched: it uses
+ * the new descriptors when it is a device again. */
+static void usb_mac_set(uint32_t on, uint32_t now_ms)
+{
+    uint32_t replug;
+    on = !!on;
+    if (usb_mac_on == on)
+        return;
+    replug = usb.up && (usb.resets || usb.setups);
+#if FM1_USB_HOST
+    if (uh.on)
+        replug = 0;
+#endif
+    if (replug) {
+        usb.up = 0;                                     /* TIMER5 leaves the SIE to this context */
+        RING_PUBLISH();
+        usb.config = 0;
+        usb.suspended = 0;
+        usb.sx_on = 0;
+        usb.e0_tx = 0;
+        uac.e0_rx = 0;
+        uac_stream(0);
+        uac_rate_set(UAC_RATE);
+        fm1_usb_off();
+        usb.retry_ms = now_ms;
+    }
+    if (on)
+        usb_mac_build();
+    RING_PUBLISH();
+    usb_mac_on = (uint8_t)on;
+}
+#endif

@@ -69,6 +69,9 @@
 #if !BOARD_SMK37 && !defined(FM1_USB_HOST)
 #define FM1_USB_HOST 1                          /* the USB-C port as a MIDI host (usb_host.c, OPTIONS > USB HOST) */
 #endif
+#if !BOARD_SMK37
+#define FELUCCA_UAC_MAC FM1_USB_HOST            /* OPTIONS > USB MAC (usb.c): the FM-1's, after USB HOST */
+#endif
 #define APP_BOOT_HOOK hb_boot_hook
 #define APP_SYSEX hb_sysex
 #define APP_MIDI_OUT ble_out                    /* BLE-MIDI (src/ble/hx.h): out from the audio ISR, in from TIMER5 */
@@ -401,6 +404,7 @@ typedef struct {
 #define OPT_AT_SHIFT 13u                        /* AFTERTOUCH in bits 13..14: AS IS, CHANNEL, MOD WHL, FILTER (at_route) */
 #define OPT_AT_MASK (3u << OPT_AT_SHIFT)
 #define OPT_USBH_OFF (1u << 15)                 /* USB HOST OFF: the port is always a device (0, the default: a host) */
+#define OPT_USB_MAC_OFF (1u << 24)              /* USB MAC OFF: the usual interface order (0, the default: ON) */
 static st_t st;
 static uint32_t st_dirty, st_changed;
 
@@ -1290,6 +1294,31 @@ static void usbh_poll(void)                     /* the main loop */
 }
 #endif
 
+/* ---- USB MAC (the FM-1; usb.c usb_mac_set): the audio streaming interface before the MIDI one, so macOS 13-15 show
+ * the USB audio input. ON by default and kept (st.spare[1] OPT_USB_MAC_OFF). A safe boot (OCT+) and the boot after a
+ * failed one keep the usual order this time ("HELD"), as for USB HOST. */
+#if FELUCCA_UAC_MAC
+static uint8_t usb_mac_held;
+static void usb_mac_boot(uint32_t safe)         /* after the settings and the boot guard */
+{
+    if (st.spare[1] & OPT_USB_MAC_OFF)
+        return;
+    if (bootguard.failed || safe) {
+        usb_mac_held = 1;
+        hb_log("USB MAC ON, held this boot");
+    } else {
+        usb_mac_set(1, fm1_ms);
+    }
+}
+static void usb_mac_toggle(void)                /* OPTIONS: at once, and kept (HELD: OFF first) */
+{
+    uint32_t on = !usb_mac_held && (st.spare[1] & OPT_USB_MAC_OFF) != 0;
+    st.spare[1] = on ? st.spare[1] & ~OPT_USB_MAC_OFF : st.spare[1] | OPT_USB_MAC_OFF;
+    usb_mac_held = 0;
+    usb_mac_set(on, fm1_ms);
+}
+#endif
+
 /* ---- the screen: the host's line at the top, the picker */
 static void draw_top(int32_t oct)
 {
@@ -1313,19 +1342,26 @@ static void draw_top(int32_t oct)
 }
 
 /* the list, then OPTIONS (past the last module): the host's, ABOUT, then BLUETOOTH (the last line, as it was) */
-enum { O_CC7, O_MASTER_CC7, O_CH, O_LOCAL, O_EQ, O_KNOBS, O_AT, O_THRU, O_USBH };
+enum { O_CC7, O_MASTER_CC7, O_CH, O_LOCAL, O_EQ, O_KNOBS, O_AT, O_THRU, O_USBH, O_USBMAC };
 #if BOARD_SMK37
 #define N_OPTS_HOST 8u                          /* (no DIN jack: no MIDI THRU, ABOUT in its place; no USB HOST) */
 #else
-#define N_OPTS_HOST (9u + FM1_USB_HOST)         /* (USB HOST: after MIDI THRU, before ABOUT) */
+#define N_OPTS_HOST (9u + FM1_USB_HOST + FELUCCA_UAC_MAC)   /* (USB HOST, USB MAC: after MIDI THRU, before ABOUT) */
 #endif
 #define O_ABOUT (N_OPTS_HOST - 1u)              /* the host's last: its page (draw_about) */
 #define N_OPTS (N_OPTS_HOST + hx_built)
-#if FM1_USB_HOST
+#if FELUCCA_UAC_MAC
+#define OPT_H 14u                               /* (twelve lines above the footer) */
+#define OPT_TY 1                                /* (the text in its line: capitals end 13 px down) */
+#define OPT_Y(i) (46u + (i) * OPT_H)
+#define OPT_FOOT 216u
+#elif FM1_USB_HOST
+#define OPT_TY 2
 #define OPT_H 15u                               /* (eleven lines above the footer) */
 #define OPT_Y(i) (48u + (i) * OPT_H)
 #define OPT_FOOT 216u
 #else
+#define OPT_TY 2
 #define OPT_H 16u                               /* (ten lines above the footer) */
 #define OPT_Y(i) (50u + (i) * OPT_H)
 #define OPT_FOOT 212u
@@ -1340,15 +1376,15 @@ static char *put_u(char *p, uint32_t v)         /* v in decimal; the end */
 }
 static void draw_opt_line(uint32_t o, uint32_t y, uint32_t on_it)
 {
-    static const char *const NAME[] = {"CC7 VOLUME", "MASTER CC7", "MIDI CH", "LOCAL", "EQ", "KNOBS CC", "AFTERTOUCH", "MIDI THRU", "USB HOST"};
+    static const char *const NAME[] = {"CC7 VOLUME", "MASTER CC7", "MIDI CH", "LOCAL", "EQ", "KNOBS CC", "AFTERTOUCH", "MIDI THRU", "USB HOST", "USB MAC"};
     char v[8] = "OFF";
     uint32_t lit = 0, held = 0, opt = st.spare[1];
     uint16_t col;
     cv_begin(240, OPT_H, on_it ? RGB(40, 30, 60) : C_BLACK);
     if (o >= N_OPTS_HOST) {                     /* BLUETOOTH and HX's state */
         uint32_t b = ble_state();
-        cv_text(12, 2, &FONT_S, "BLUETOOTH", on_it ? C_ACC : C_WHITE);
-        cv_text(150, 2, &FONT_S, b == HX_S_MISSING ? "MISSING" : BLE_ST[b],
+        cv_text(12, OPT_TY, &FONT_S, "BLUETOOTH", on_it ? C_ACC : C_WHITE);
+        cv_text(150, OPT_TY, &FONT_S, b == HX_S_MISSING ? "MISSING" : BLE_ST[b],
                 b == HX_S_MISSING || b == HX_S_NOCAL || b == HX_S_HELD ? C_BAD : b >= HX_S_LINK ? C_ACC : C_OFF);
         cv_blit(0, y);
         return;
@@ -1386,11 +1422,17 @@ static void draw_opt_line(uint32_t o, uint32_t y, uint32_t on_it)
         held = u == USBH_HELD;
         break; }
 #endif
+#if FELUCCA_UAC_MAC
+    case O_USBMAC:                              /* OFF, ON, HELD */
+        if (usb_mac_held) { memcpy(v, "HELD", 5); held = 1; break; }
+        if (!(lit = opt & OPT_USB_MAC_OFF)) v[0] = 'O', v[1] = 'N', v[2] = 0;
+        break;
+#endif
     default: if ((lit = opt & OPT_THRU) != 0) v[0] = 'O', v[1] = 'N', v[2] = 0; break;
     }
     col = (o == O_EQ && eq_failed) || held ? C_BAD : lit ? C_ACC : C_OFF;
-    cv_text(12, 2, &FONT_S, o == O_ABOUT ? "ABOUT" : NAME[o], on_it ? C_ACC : C_WHITE);
-    cv_text(150, 2, &FONT_S, v, col);
+    cv_text(12, OPT_TY, &FONT_S, o == O_ABOUT ? "ABOUT" : NAME[o], on_it ? C_ACC : C_WHITE);
+    cv_text(150, OPT_TY, &FONT_S, v, col);
     cv_blit(0, y);
 }
 
@@ -1484,6 +1526,13 @@ static void draw_picker(uint32_t sel)
 #if FM1_USB_HOST
         if (sel == n_mods + O_USBH && usbh_text()) {   /* on USB HOST: what the port is doing */
             draw_text_box(0, OPT_FOOT, 240, &FONT_S, usbh_text(), C_OFF, 1);
+            return;
+        }
+#endif
+#if FELUCCA_UAC_MAC
+        if (sel == n_mods + O_USBMAC) {         /* on USB MAC: what a change does */
+            draw_text_box(0, OPT_FOOT, 240, &FONT_S, usb_mac_held ? "SAFE BOOT: OFF THIS TIME"
+                          : "SEL: CHANGE, USB RECONNECTS", C_OFF, 1);
             return;
         }
 #endif
@@ -2542,6 +2591,9 @@ static void rescue_late(void)
     fm1_audio_stop();
     fm1_irq_off();
     usb_detach();
+#if FELUCCA_UAC_MAC
+    usb_mac_on = 0;                             /* the rescue: the usual descriptors */
+#endif
     fm1_delay_ms(30);
     recovery_main();
 }
@@ -2730,6 +2782,9 @@ static void app_main(void)
     ble_boot(safe);
 #if FM1_USB_HOST
     usbh_boot(safe);
+#endif
+#if FELUCCA_UAC_MAC
+    usb_mac_boot(safe);
 #endif
     eq_held = (uint8_t)((st.spare[2] & EQ_ON) && (bootguard.failed || safe));   /* (as the radio: a way back from an EQ that misbehaves on the chip) */
     if (eq_held)
@@ -3009,6 +3064,10 @@ static void app_main(void)
 #if FM1_USB_HOST
                 } else if (o == O_USBH) {       /* ON / OFF, at once and kept (PC, HELD: OFF first, then ON is a host) */
                     usbh_set(usbh_state() == USBH_OFF);
+#endif
+#if FELUCCA_UAC_MAC
+                } else if (o == O_USBMAC) {     /* ON / OFF, at once and kept */
+                    usb_mac_toggle();
 #endif
                 }
                 if (o < N_OPTS_HOST)
