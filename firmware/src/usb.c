@@ -43,6 +43,13 @@
 #undef FELUCCA_UAC_MAC
 #define FELUCCA_UAC_MAC 0
 #endif
+#ifndef FELUCCA_UAC_MUTE
+#define FELUCCA_UAC_MUTE 0      /* 1: uac_mute(), the speaker and phones silent while the computer records */
+#endif
+#if !FELUCCA_UAC
+#undef FELUCCA_UAC_MUTE
+#define FELUCCA_UAC_MUTE 0
+#endif
 enum { S_FADDR = 0, S_POWER = 1, S_INTRTX1 = 2, S_INTRTX2 = 3, S_INTRRX1 = 4, S_INTRRX2 = 5, S_INTRUSB = 6,
        S_INTRTX1E = 7, S_INTRTX2E = 8, S_INTRRX1E = 9, S_INTRRX2E = 10, S_INTRUSBE = 11, S_FRAME1 = 12,
        S_FRAME2 = 13, S_INDEX = 14,
@@ -1158,6 +1165,27 @@ static __attribute__((noinline)) void uac_tap(const int32_t *out, uint32_t n)   
     RING_PUBLISH();
     ua_w = w + n;
 }
+
+#if FELUCCA_UAC_MUTE
+static volatile uint8_t uac_mute_on;            /* REC MUTE (fm1-dock OPTIONS) */
+/* the audio ISR, after uac_tap: while the computer takes the USB audio, the DAC's block (frames of L, R) faded to
+ * silence; what the computer records is untouched. Back when the recording stops or the cable is out (suspended).
+ * A change is spread over one block */
+static void uac_mute(int32_t *o, uint32_t frames)
+{
+    static int32_t was = 256;                   /* the last block's gain, Q8 */
+    int32_t to = uac_mute_on && uac.feed && usb.up && !usb.suspended ? 0 : 256;
+    uint32_t i;
+    if (was == 256 && to == 256)
+        return;
+    for (i = 0; i < frames; i++) {
+        int32_t g = was + (to - was) * (int32_t)(i + 1u) / (int32_t)frames;
+        o[2u * i] = (o[2u * i] * g) >> 8;
+        o[2u * i + 1u] = (o[2u * i + 1u] * g) >> 8;
+    }
+    was = to;
+}
+#endif
 
 /* the next packet into d: 44 / 45 frames (+-1 to hold the ring's fill), from the ring or, until it is
  * primed, silence. An empty ring repeats the last frame. Returns the frame count. */

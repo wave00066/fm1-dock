@@ -300,6 +300,9 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
         gain_was = gain;
         for (b = 0; b < HALF_FRAMES; b += 32u)
             uac_tap(o + 2u * b, 32u);           /* the computer records what the speaker plays */
+#if FELUCCA_UAC_MUTE
+        uac_mute(o, HALF_FRAMES);               /* (unless REC MUTE: then it alone hears it) */
+#endif
         for (i = 0; i < HALF_WORDS; i++)
             o[i] <<= 7;
         fm1_audio_ack_half();

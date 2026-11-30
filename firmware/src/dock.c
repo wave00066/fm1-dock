@@ -71,6 +71,7 @@
 #endif
 #if !BOARD_SMK37
 #define FELUCCA_UAC_MAC FM1_USB_HOST            /* OPTIONS > USB MAC (usb.c): the FM-1's, after USB HOST */
+#define FELUCCA_UAC_MUTE FM1_USB_HOST           /* OPTIONS > REC MUTE (usb.c uac_mute): after USB MAC */
 #endif
 #define APP_BOOT_HOOK hb_boot_hook
 #define APP_SYSEX hb_sysex
@@ -405,6 +406,7 @@ typedef struct {
 #define OPT_AT_MASK (3u << OPT_AT_SHIFT)
 #define OPT_USBH_OFF (1u << 15)                 /* USB HOST OFF: the port is always a device (0, the default: a host) */
 #define OPT_USB_MAC_OFF (1u << 24)              /* USB MAC OFF: the usual interface order (0, the default: ON) */
+#define OPT_REC_MUTE (1u << 25)                 /* REC MUTE ON: silent while the computer records (0, the default) */
 static st_t st;
 static uint32_t st_dirty, st_changed;
 
@@ -1342,17 +1344,18 @@ static void draw_top(int32_t oct)
 }
 
 /* the list, then OPTIONS (past the last module): the host's, ABOUT, then BLUETOOTH (the last line, as it was) */
-enum { O_CC7, O_MASTER_CC7, O_CH, O_LOCAL, O_EQ, O_KNOBS, O_AT, O_THRU, O_USBH, O_USBMAC };
+enum { O_CC7, O_MASTER_CC7, O_CH, O_LOCAL, O_EQ, O_KNOBS, O_AT, O_THRU, O_USBH, O_USBMAC, O_RECMUTE };
 #if BOARD_SMK37
 #define N_OPTS_HOST 8u                          /* (no DIN jack: no MIDI THRU, ABOUT in its place; no USB HOST) */
 #else
-#define N_OPTS_HOST (9u + FM1_USB_HOST + FELUCCA_UAC_MAC)   /* (USB HOST, USB MAC: after MIDI THRU, before ABOUT) */
+#define N_OPTS_HOST (9u + FM1_USB_HOST + FELUCCA_UAC_MAC + FELUCCA_UAC_MUTE)   /* (USB HOST, USB MAC, REC MUTE:
+                                                                             * after MIDI THRU, before ABOUT) */
 #endif
 #define O_ABOUT (N_OPTS_HOST - 1u)              /* the host's last: its page (draw_about) */
 #define N_OPTS (N_OPTS_HOST + hx_built)
 #if FELUCCA_UAC_MAC
-#define OPT_H 14u                               /* (twelve lines above the footer) */
-#define OPT_TY 1                                /* (the text in its line: capitals end 13 px down) */
+#define OPT_H 13u                               /* (thirteen lines above the footer) */
+#define OPT_TY 0                                /* (the text in its line: capitals end 12 px down) */
 #define OPT_Y(i) (46u + (i) * OPT_H)
 #define OPT_FOOT 216u
 #elif FM1_USB_HOST
@@ -1376,7 +1379,7 @@ static char *put_u(char *p, uint32_t v)         /* v in decimal; the end */
 }
 static void draw_opt_line(uint32_t o, uint32_t y, uint32_t on_it)
 {
-    static const char *const NAME[] = {"CC7 VOLUME", "MASTER CC7", "MIDI CH", "LOCAL", "EQ", "KNOBS CC", "AFTERTOUCH", "MIDI THRU", "USB HOST", "USB MAC"};
+    static const char *const NAME[] = {"CC7 VOLUME", "MASTER CC7", "MIDI CH", "LOCAL", "EQ", "KNOBS CC", "AFTERTOUCH", "MIDI THRU", "USB HOST", "USB MAC", "REC MUTE"};
     char v[8] = "OFF";
     uint32_t lit = 0, held = 0, opt = st.spare[1];
     uint16_t col;
@@ -1427,6 +1430,9 @@ static void draw_opt_line(uint32_t o, uint32_t y, uint32_t on_it)
         if (usb_mac_held) { memcpy(v, "HELD", 5); held = 1; break; }
         if (!(lit = opt & OPT_USB_MAC_OFF)) v[0] = 'O', v[1] = 'N', v[2] = 0;
         break;
+#endif
+#if FELUCCA_UAC_MUTE
+    case O_RECMUTE: if ((lit = opt & OPT_REC_MUTE) != 0) v[0] = 'O', v[1] = 'N', v[2] = 0; break;
 #endif
     default: if ((lit = opt & OPT_THRU) != 0) v[0] = 'O', v[1] = 'N', v[2] = 0; break;
     }
@@ -1526,6 +1532,12 @@ static void draw_picker(uint32_t sel)
 #if FM1_USB_HOST
         if (sel == n_mods + O_USBH && usbh_text()) {   /* on USB HOST: what the port is doing */
             draw_text_box(0, OPT_FOOT, 240, &FONT_S, usbh_text(), C_OFF, 1);
+            return;
+        }
+#endif
+#if FELUCCA_UAC_MUTE
+        if (sel == n_mods + O_RECMUTE) {        /* on REC MUTE: what ON does */
+            draw_text_box(0, OPT_FOOT, 240, &FONT_S, "ON: SILENT WHILE PC RECORDS", C_OFF, 1);
             return;
         }
 #endif
@@ -2786,6 +2798,9 @@ static void app_main(void)
 #if FELUCCA_UAC_MAC
     usb_mac_boot(safe);
 #endif
+#if FELUCCA_UAC_MUTE
+    uac_mute_on = (st.spare[1] & OPT_REC_MUTE) != 0;
+#endif
     eq_held = (uint8_t)((st.spare[2] & EQ_ON) && (bootguard.failed || safe));   /* (as the radio: a way back from an EQ that misbehaves on the chip) */
     if (eq_held)
         hb_log("EQ saved ON, held this boot");
@@ -3068,6 +3083,11 @@ static void app_main(void)
 #if FELUCCA_UAC_MAC
                 } else if (o == O_USBMAC) {     /* ON / OFF, at once and kept */
                     usb_mac_toggle();
+#endif
+#if FELUCCA_UAC_MUTE
+                } else if (o == O_RECMUTE) {    /* ON / OFF, at once and kept */
+                    st.spare[1] ^= OPT_REC_MUTE;
+                    uac_mute_on = (st.spare[1] & OPT_REC_MUTE) != 0;
 #endif
                 }
                 if (o < N_OPTS_HOST)
