@@ -144,6 +144,7 @@ static struct {
 } uac;
 #if FELUCCA_UAC_48K
 #include "uac_fir.h"
+#include "uac_cr.h"
 /* the resampler's input history: the last 16 frames, written twice so a window of UAC_FIR_N never wraps */
 #define RS_H 16u
 _Static_assert(RS_H >= UAC_FIR_N && (RS_H & (RS_H - 1u)) == 0, "the history holds a window");
@@ -1391,7 +1392,7 @@ static __attribute__((noinline)) void uac_stems_tap(const int16_t *s, uint32_t n
     uint32_t w = ua_w, i, c;
 #if FELUCCA_UAC_48K
     if (uac.ring48) {
-        uint32_t j, k = 0, h = rs8.w, ph = rs8.ph;
+        uint32_t k = 0, h = rs8.w, ph = rs8.ph;
         if (UA_N - (w - ua_r) < n + n / 8u + 2u) {      /* nobody reads: drop the block (<= n * 160 / 147 + 1) */
             uac.overruns++;
             return;
@@ -1401,24 +1402,14 @@ static __attribute__((noinline)) void uac_stems_tap(const int16_t *s, uint32_t n
             for (c = 0; c < 8u; c++)
                 rs8.h[c][at] = rs8.h[c][at + RS_H] = s[c * HALF_FRAMES + i];
             h++;
-            at = (h - UAC_FIR_N) & (RS_H - 1u);         /* the window: oldest .. this frame */
+            at = (h - 4u) & (RS_H - 1u);                /* the window: the newest 4, the output between the middle two */
             do {
                 uint32_t *dst = &ua_ring8[((w + k++) & (UA_N - 1u)) * UA8_W];
-                const int fwd = ph < UAC_FIR_L / 2u;
+                const int16_t *t = UAC_CR[ph];
+                const int32_t t0 = t[0], t1 = t[1], t2 = t[2], t3 = t[3];
                 for (c = 0; c < 8u; c++) {
                     const int16_t *x = &rs8.h[c][at];
-                    int32_t a = 1 << (UAC_FIR_Q - 1);
-                    uint32_t v;
-                    if (fwd) {
-                        const int16_t *t = UAC_FIR[ph];
-                        for (j = UAC_FIR_N; j; j--, x++)
-                            a += (int32_t)*t++ * x[0];
-                    } else {
-                        const int16_t *t = &UAC_FIR[UAC_FIR_L - 1u - ph][UAC_FIR_N - 1u];
-                        for (j = UAC_FIR_N; j; j--, x++)
-                            a += (int32_t)*t-- * x[0];
-                    }
-                    v = (uint32_t)(uint16_t)uac_s16(a >> UAC_FIR_Q);
+                    uint32_t v = (uint32_t)(uint16_t)uac_s16((t0 * x[0] + t1 * x[1] + t2 * x[2] + t3 * x[3] + 8192) >> 14);
                     if (c & 1u)
                         dst[c >> 1] |= v << 16;
                     else

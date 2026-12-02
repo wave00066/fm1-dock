@@ -270,7 +270,8 @@ static volatile int32_t app_vol_q12 = 4096;     /* the app's level on the knob's
 static void app_audio(int32_t *out, uint32_t n);
 static void app_main(void);
 static uint32_t audio_last_half = 2u;           /* the half rendered last (2: none yet) */
-volatile uint32_t audio_lost;                   /* halves never rendered since power-on: a render past ~2 blocks */
+volatile uint32_t audio_lost;                  /* halves never rendered since power-on: a render past ~2 blocks */
+volatile uint32_t isr_last, isr_worst;         /* the whole audio interrupt's ticks (the module, the gain, the USB) */
 
 #if HALF_FRAMES != 256u
 #error "the gain's ramp steps 1/256 of the change a frame"
@@ -288,6 +289,7 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
         int32_t gain = (master_q12 * app_vol_q12) >> 12, gq = gain_was << 8, dg = gain - gain_was;   /* gq: Q20 */
         uint32_t i, b;
         int32_t g_prev = gain_was;
+        uint32_t t_isr = fm1_ticks();
         /* The half's flip is acknowledged first (JIANT FM 0.8.9 found it on this hardware): acknowledged after the
          * render, a flip that came during a late render was cleared with it, the next half never rendered, its stale
          * audio played again and the USB stream short: a click for every late block. Now the late block stays
@@ -320,6 +322,9 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
 #endif
         for (i = 0; i < HALF_WORDS; i++)
             o[i] <<= 7;
+        isr_last = fm1_ticks() - t_isr;
+        if (isr_last > isr_worst)
+            isr_worst = isr_last;
     }
     in_audio = 0;
 }

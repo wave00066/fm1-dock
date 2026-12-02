@@ -1347,7 +1347,7 @@ static void usb_stems_boot(uint32_t safe)
 static void draw_top(int32_t oct)
 {
     char s[12] = "OCT +0", c[12] = "1CPU  0%";   /* (2CPU: the second core runs, or is being screened) */
-    uint32_t pct = hb_nv.stats.last * 100u / BLOCK_TICKS;
+    uint32_t pct = (isr_last > hb_nv.stats.last ? isr_last : hb_nv.stats.last) * 100u / BLOCK_TICKS;   /* (the whole interrupt: the USB stems count too) */
     if (pct > 99u) pct = 99u;
     s[4] = oct < 0 ? '-' : '+';
     s[5] = (char)('0' + (oct < 0 ? -oct : oct));
