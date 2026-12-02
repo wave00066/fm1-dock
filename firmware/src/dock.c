@@ -408,7 +408,7 @@ typedef struct {
 #define OPT_USBH_OFF (1u << 15)                 /* USB HOST OFF: the port is always a device (0, the default: a host) */
 #define OPT_USB_MAC_OFF (1u << 24)              /* USB MAC OFF: the usual interface order (0, the default: ON) */
 #define OPT_REC_MUTE (1u << 25)                 /* REC MUTE ON: silent while the computer records (0, the default) */
-#define OPT_STEMS (1u << 26)                    /* USB STEMS ON: the audio input as 8 channels (0, the default) */
+#define OPT_STEMS_OFF (1u << 26)                /* USB STEMS OFF: the stereo audio input (0, the default: ON) */
 static st_t st;
 static uint32_t st_dirty, st_changed;
 
@@ -1334,7 +1334,7 @@ static void usb_mac_toggle(void)                /* OPTIONS: at once, and kept (H
 #if FELUCCA_UAC_STEMS
 static void usb_stems_boot(uint32_t safe)
 {
-    if (!(st.spare[1] & OPT_STEMS))
+    if (st.spare[1] & OPT_STEMS_OFF)
         return;
     if (bootguard.failed || safe)
         hb_log("USB STEMS ON, held this boot");
@@ -1457,7 +1457,7 @@ static void draw_opt_line(uint32_t o, uint32_t y, uint32_t on_it)
     case O_RECMUTE: if ((lit = opt & OPT_REC_MUTE) != 0) v[0] = 'O', v[1] = 'N', v[2] = 0; break;
 #endif
 #if FELUCCA_UAC_STEMS
-    case O_STEMS: if ((lit = opt & OPT_STEMS) != 0) v[0] = 'O', v[1] = 'N', v[2] = 0; break;
+    case O_STEMS: if (!(lit = opt & OPT_STEMS_OFF)) v[0] = 'O', v[1] = 'N', v[2] = 0; break;
 #endif
     default: if ((lit = opt & OPT_THRU) != 0) v[0] = 'O', v[1] = 'N', v[2] = 0; break;
     }
@@ -1568,7 +1568,7 @@ static void draw_picker(uint32_t sel)
 #endif
 #if FELUCCA_UAC_STEMS
         if (sel == n_mods + O_STEMS) {          /* on USB STEMS: what ON does */
-            draw_text_box(0, OPT_FOOT, 240, &FONT_S, "ON: 8 CH STEMS, USB RECONNECTS", C_OFF, 1);
+            draw_text_box(0, OPT_FOOT, 240, &FONT_S, "8 CH STEMS: SEL CHANGES, USB RECONNECTS", C_OFF, 1);
             return;
         }
 #endif
@@ -3128,8 +3128,8 @@ static void app_main(void)
 #endif
 #if FELUCCA_UAC_STEMS
                 } else if (o == O_STEMS) {      /* ON / OFF, at once and kept (the USB reconnects) */
-                    st.spare[1] ^= OPT_STEMS;
-                    usb_stems_set((st.spare[1] & OPT_STEMS) != 0, fm1_ms);
+                    st.spare[1] ^= OPT_STEMS_OFF;
+                    usb_stems_set((st.spare[1] & OPT_STEMS_OFF) == 0, fm1_ms);
 #endif
                 }
                 if (o < N_OPTS_HOST)
