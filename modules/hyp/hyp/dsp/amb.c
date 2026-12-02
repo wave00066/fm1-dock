@@ -3137,6 +3137,18 @@ static void render_drums(uint32_t n)
     render_perc(&drum[L_PERC], n, g * 0.3f * lane_g[L_PERC]);
 }
 
+/* fm1-dock (stems.py): the dry layers as USB stems, planar in the host's buffer (channel c at stem_dst +
+ * c * EN_STEM_N): 0 1 pad L R, 2 3 noise L R, 4 drone, 5 acid (both mono), 6 7 drums L R. The mix's own scale (0.36,
+ * the host's gain, Q23 -> Q15), the kick's pump and the gate on the synths as the mix has them, mutes and solos too
+ * (they are in each layer); no reverb, echo or master FX (they are the mix's). Nothing here runs when the host has the
+ * stems off (stem_dst 0). No RAM of its own: the pad bus's buffers keep a snapshot. */
+static int16_t *stem_dst;                       /* the host's stems for this render, or 0 */
+static uint32_t stem_pos;                       /* the chunk's first frame in the render */
+static inline int16_t stem_q(float v)
+{
+    return (int16_t)(v >= 32767.0f ? 32767 : v <= -32767.0f ? -32767 : (int32_t)(v + (v < 0.0f ? -0.5f : 0.5f)));
+}
+
 static void render_chunk(int32_t *out, uint32_t n, float gain)
 {
     uint32_t j;
@@ -3145,11 +3157,27 @@ static void render_chunk(int32_t *out, uint32_t n, float gain)
     const float depth = fm_minf(0.55f * KK->duck, 0.85f) * fm_minf(pulse_vol * 1.5f, 1.0f) * trk_g1[TR_KICK];   /* a muted kick ducks nothing */
     const int gate = fx_on >> FX_GATE16 & 1u ? 1 : fx_on >> FX_GATE8 & 1u ? 2 : 0;
     const int odd = (int)((sixteenth - 1u) & 1u);         /* the sixteenth playing now: the second of an eighth? */
+    int16_t *const sd = stem_dst ? stem_dst + stem_pos : 0;
+    const float sk = 0.36f * gain * 32422.0f;
     for (j = 0; j < n; j++)
         mixl[j] = mixr[j] = rsend[j] = esend[j] = 0.0f;
     render_pad(n);
+    if (sd)                                     /* the pad's, whole (the pump comes below); padl: the running total */
+        for (j = 0; j < n; j++) {
+            sd[j] = stem_q(mixl[j] * sk);
+            sd[EN_STEM_N + j] = stem_q(mixr[j] * sk);
+            padl[j] = mixl[j];
+        }
     render_bass(n);
+    if (sd)                                     /* the drone: what the bass added (mono) */
+        for (j = 0; j < n; j++) {
+            sd[4u * EN_STEM_N + j] = stem_q((mixl[j] - padl[j]) * sk);
+            padl[j] = mixl[j];
+        }
     render_acid(n);
+    if (sd)
+        for (j = 0; j < n; j++)
+            sd[5u * EN_STEM_N + j] = stem_q((mixl[j] - padl[j]) * sk);
     render_noise(n);
     for (j = 0; j < n; j++) {                   /* the sidechain: the kick pushes the rest down, briefly */
         float gt = 1.0f;
@@ -3164,14 +3192,30 @@ static void render_chunk(int32_t *out, uint32_t n, float gain)
         mixr[j] *= dk[j] * gg;
         rsend[j] *= gg;
         esend[j] *= gg;
+        if (sd) {                               /* the same pump and gate on the synths' stems */
+            const float m = dk[j] * gg;
+            sd[j] = stem_q((float)sd[j] * m);
+            sd[EN_STEM_N + j] = stem_q((float)sd[EN_STEM_N + j] * m);
+            sd[4u * EN_STEM_N + j] = stem_q((float)sd[4u * EN_STEM_N + j] * m);
+            sd[5u * EN_STEM_N + j] = stem_q((float)sd[5u * EN_STEM_N + j] * m);
+        }
         {   /* the noise: its own pump, from none to deep */
             float pk = 1.0f - nz_pump * 0.95f * de * trk_g1[TR_KICK];
+            if (sd) {
+                sd[2u * EN_STEM_N + j] = stem_q(nzl[j] * pk * sk);
+                sd[3u * EN_STEM_N + j] = stem_q(nzr[j] * pk * sk);
+            }
             mixl[j] += nzl[j] * pk;
             mixr[j] += nzr[j] * pk;
             rsend[j] += (nzl[j] + nzr[j]) * pk * 0.15f;
         }
     }
     gate_g = gg;
+    if (sd)                                     /* the drums: what they add to the mix, snapshots in the pad bus's buffers */
+        for (j = 0; j < n; j++) {
+            padl[j] = mixl[j];
+            padr[j] = mixr[j];
+        }
     if (KK->crush > 0.0f) {                      /* breakcore: the drums crushed (what they add, held and stepped) */
         static float hl, hr;
         static uint32_t hc;
@@ -3197,6 +3241,11 @@ static void render_chunk(int32_t *out, uint32_t n, float gain)
         render_drums(n);                        /* (the kick sets duck_env for the next chunk) */
     }
     duck_env = fm_flush(de);
+    if (sd)
+        for (j = 0; j < n; j++) {
+            sd[6u * EN_STEM_N + j] = stem_q((mixl[j] - padl[j]) * sk);
+            sd[7u * EN_STEM_N + j] = stem_q((mixr[j] - padr[j]) * sk);
+        }
     for (j = 0; j < n; j++) {
         float wl, wr, l, r, el, er, xl, xr;
         echoes(esend[j] * eg + throw_amt * 0.5f * (mixl[j] + mixr[j]), &el, &er, &xl, &xr);
@@ -3276,9 +3325,10 @@ static void control(uint32_t n)                 /* once a chunk: the slow things
     }
 }
 
-void en_render(int32_t *out, uint32_t n, uint32_t gain_q12)
+void en_render_stems(int32_t *out, uint32_t n, uint32_t gain_q12, int16_t *stems)
 {
     float gain;
+    uint32_t pos = 0;
     int32_t *const out0 = out;
     const uint32_t n0 = n;
     drain();
@@ -3312,7 +3362,10 @@ void en_render(int32_t *out, uint32_t n, uint32_t gain_q12)
         if (timed)
             pulse_left -= (float)k;
         control(k);
+        stem_dst = n0 == EN_STEM_N ? stems : 0;
+        stem_pos = pos;
         render_chunk(out, k, gain);
+        pos += k;
         drums_wait_step((int32_t)k);
         out += 2 * k;
         n -= k;
@@ -3324,7 +3377,17 @@ void en_render(int32_t *out, uint32_t n, uint32_t gain_q12)
             hush_g = tgt > hush_g ? fm_minf(hush_g + step, 1.0f) : fm_maxf(hush_g - step, 0.0f);
             out0[2 * j] = (int32_t)((float)out0[2 * j] * hush_g);
             out0[2 * j + 1] = (int32_t)((float)out0[2 * j + 1] * hush_g);
+            if (stems && n0 == EN_STEM_N) {
+                uint32_t c;
+                for (c = 0; c < 8u; c++)
+                    stems[c * EN_STEM_N + j] = (int16_t)((float)stems[c * EN_STEM_N + j] * hush_g);
+            }
         }
     }
     en_hushed = (uint8_t)(hush && hush_g <= 0.0f);
+}
+
+void en_render(int32_t *out, uint32_t n, uint32_t gain_q12)
+{
+    en_render_stems(out, n, gain_q12, 0);
 }

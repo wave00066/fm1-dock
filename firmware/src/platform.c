@@ -269,6 +269,8 @@ static uint32_t master_k10 = 0xFFFFu;           /* the pot as read, 0..1023 (0xF
 static volatile int32_t app_vol_q12 = 4096;     /* the app's level on the knob's, Q12 (4096: as the knob alone) */
 static void app_audio(int32_t *out, uint32_t n);
 static void app_main(void);
+static uint32_t audio_last_half = 2u;           /* the half rendered last (2: none yet) */
+volatile uint32_t audio_lost;                   /* halves never rendered since power-on: a render past ~2 blocks */
 
 #if HALF_FRAMES != 256u
 #error "the gain's ramp steps 1/256 of the change a frame"
@@ -281,9 +283,19 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
     p = fm1_audio_pending();
     fm1_audio_ack_aux(p);
     if (p & FM1_AUDIO_HALF) {
-        int32_t *o = &abuf[fm1_audio_free_half() * HALF_WORDS];
+        uint32_t half = fm1_audio_free_half();
+        int32_t *o = &abuf[half * HALF_WORDS];
         int32_t gain = (master_q12 * app_vol_q12) >> 12, gq = gain_was << 8, dg = gain - gain_was;   /* gq: Q20 */
         uint32_t i, b;
+        int32_t g_prev = gain_was;
+        /* The half's flip is acknowledged first (JIANT FM 0.8.9 found it on this hardware): acknowledged after the
+         * render, a flip that came during a late render was cleared with it, the next half never rendered, its stale
+         * audio played again and the USB stream short: a click for every late block. Now the late block stays
+         * pending and this interrupt runs again at once, to catch up. */
+        fm1_audio_ack_half();
+        if (half == audio_last_half)            /* the same half twice in a row: one was never rendered (a click) */
+            audio_lost++;
+        audio_last_half = half;
         for (i = 0; i < HALF_WORDS; i++)
             o[i] = 0;
         uac_render_start();
@@ -300,12 +312,14 @@ void fm1_alnk0_irq(void)                       /* via isr_alnk0 (hal/fm1_isr.S) 
         gain_was = gain;
         for (b = 0; b < HALF_FRAMES; b += 32u)
             uac_tap(o + 2u * b, 32u);           /* the computer records what the speaker plays */
+#if FELUCCA_UAC_STEMS
+        uac_stems_block(o, g_prev, gain);       /* (USB STEMS: the layers instead; uac_tap stood aside) */
+#endif
 #if FELUCCA_UAC_MUTE
         uac_mute(o, HALF_FRAMES);               /* (unless REC MUTE: then it alone hears it) */
 #endif
         for (i = 0; i < HALF_WORDS; i++)
             o[i] <<= 7;
-        fm1_audio_ack_half();
     }
     in_audio = 0;
 }

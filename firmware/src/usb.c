@@ -43,6 +43,13 @@
 #undef FELUCCA_UAC_MAC
 #define FELUCCA_UAC_MAC 0
 #endif
+#ifndef FELUCCA_UAC_STEMS
+#define FELUCCA_UAC_STEMS 0     /* 1: usb_stems_set(), the audio input as 8 channels (HYP-1's layers) */
+#endif
+#if !FELUCCA_UAC || FELUCCA_CDC
+#undef FELUCCA_UAC_STEMS
+#define FELUCCA_UAC_STEMS 0
+#endif
 #ifndef FELUCCA_UAC_MUTE
 #define FELUCCA_UAC_MUTE 0      /* 1: uac_mute(), the speaker and phones silent while the computer records */
 #endif
@@ -145,6 +152,27 @@ static struct {
     uint32_t w;                  /* input frames written */
     uint32_t ph;                 /* the next output's phase, 0..159 */
 } rs;
+#endif
+#if FELUCCA_UAC_STEMS
+/* USB STEMS (fm1-dock OPTIONS, off by default; off, nothing below runs): the audio input as 8 channels instead of 2, 16 bit,
+ * 44.1 and 48 kHz as before: 1 2 pad, 3 4 noise, 5 drone, 6 acid, 7 8 drums (HYP-1's dry layers; a module without stems
+ * sends its mix on 1 2). A frame is 16 bytes (4 words), at most UA_MAXF of them a packet: 784 bytes, within a full-speed
+ * isochronous packet's 1023 (JIANT FM sends 920 on this port). Its own ring and resampler state, the stereo ones
+ * untouched; the index pair ua_w / ua_r is shared (one mode at a time: a change re-enumerates). */
+#define UA8_W 4u
+static uint32_t ua_ring8[UA_N * UA8_W];
+static uint32_t ep4tx8[UA_MAXF * UA8_W] __attribute__((aligned(4)));
+static uint32_t last8[UA8_W];
+static volatile uint8_t usb_stems_on;
+static uint8_t stems_taken;                             /* the module asked for this render's stems */
+static int16_t uac_sbuf[8u * HALF_FRAMES];              /* planar: channel c at c * HALF_FRAMES */
+#if FELUCCA_UAC_48K
+static struct {
+    int16_t h[8][2u * RS_H];
+    uint32_t w, ph;
+} rs8;
+#endif
+_Static_assert(UA_MAXF * 16u <= 1023u, "the largest stems packet fits a full-speed isochronous endpoint");
 #endif
 #endif
 
@@ -320,6 +348,40 @@ static void usb_mac_build(void)
     midi[2] = 2;
 }
 #endif
+#if FELUCCA_UAC_STEMS
+/* USB STEMS: the descriptors of the order now (usb_mac_on or not), the audio function at 8 channels: the input terminal's
+ * channels and their layout (none named), the format's channel count, the endpoint's wMaxPacketSize for UA_MAXF frames of
+ * 16 bytes; the same lengths. bcdDevice +0x40: a host never reuses what it learnt about the stereo one. Walks the
+ * descriptors by their lengths, so it follows whatever order the configuration has. */
+static uint8_t dev_stems[18], cfg_stems[CFG_LEN];
+static void usb_stems_build(void)
+{
+    const uint8_t *d = DEV_DESC, *c = CFG_DESC;
+    uint32_t i = 0;
+#if FELUCCA_UAC_MAC
+    if (usb_mac_on) {
+        d = dev_mac;
+        c = cfg_mac;
+    }
+#endif
+    memcpy(dev_stems, d, sizeof dev_stems);
+    dev_stems[12] += 0x40u;
+    memcpy(cfg_stems, c, sizeof cfg_stems);
+    while (i + 2u <= sizeof cfg_stems && cfg_stems[i] >= 2u && i + cfg_stems[i] <= sizeof cfg_stems) {
+        uint8_t *p = cfg_stems + i;
+        if (p[1] == 0x24 && p[2] == 2 && p[0] == 12 && p[7] == 2) {                 /* input terminal 1: 2 ch (L R) */
+            p[7] = 8;
+            p[8] = p[9] = 0;
+        } else if (p[1] == 0x24 && p[2] == 2 && (p[0] == 11 || p[0] == 14) && p[4] == 2) {   /* type I format */
+            p[4] = 8;
+        } else if (p[1] == 5 && p[0] == 9 && p[2] == 0x84) {                        /* EP4 IN: wMaxPacketSize */
+            p[4] = (uint8_t)((UA_MAXF * 16u) & 0xFFu);
+            p[5] = (uint8_t)((UA_MAXF * 16u) >> 8);
+        }
+        i += p[0];
+    }
+}
+#endif
 #if FELUCCA_UAC
 static uint32_t usb_as_if(void)                         /* the audio streaming interface's number now */
 {
@@ -354,6 +416,10 @@ static int get_desc(uint32_t wvalue, const uint8_t **d, uint16_t *l)
         if (usb_mac_on)
             *d = dev_mac;
 #endif
+#if FELUCCA_UAC_STEMS
+        if (usb_stems_on)
+            *d = dev_stems;
+#endif
         return 1;
     case 2:
         *d = CFG_DESC;
@@ -367,6 +433,10 @@ static int get_desc(uint32_t wvalue, const uint8_t **d, uint16_t *l)
 #if FELUCCA_UAC_MAC
         if (usb_mac_on)
             *d = cfg_mac;
+#endif
+#if FELUCCA_UAC_STEMS
+        if (usb_stems_on)
+            *d = cfg_stems;
 #endif
         return 1;
     case 3:
@@ -1043,6 +1113,9 @@ static __attribute__((noinline)) void uac_render_start(void)   /* audio ISR, bef
 {
     uint32_t fill;
     uac.feed = uac.alt && usb.config && uac.flowing;
+#if FELUCCA_UAC_STEMS
+    stems_taken = 0;
+#endif
     if (!uac.feed) {
         uac.go = 0;                                     /* not read (yet / any more): prime when it is */
         return;
@@ -1057,7 +1130,23 @@ static __attribute__((noinline)) void uac_render_start(void)   /* audio ISR, bef
             for (i = 0; i < 2u * RS_H; i++)
                 rs.l[i] = rs.r[i] = 0;
             rs.w = rs.ph = 0;
+#if FELUCCA_UAC_STEMS
+            for (i = 0; i < 8u; i++) {
+                uint32_t j;
+                for (j = 0; j < 2u * RS_H; j++)
+                    rs8.h[i][j] = 0;
+            }
+            rs8.w = rs8.ph = 0;
+#endif
         }
+#endif
+#if FELUCCA_UAC_STEMS
+        if (usb_stems_on) {
+            for (i = 0; i < prime * UA8_W; i++)
+                ua_ring8[((r + i / UA8_W) & (UA_N - 1u)) * UA8_W + i % UA8_W] = 0;
+            for (i = 0; i < UA8_W; i++)
+                last8[i] = 0;
+        } else
 #endif
         for (i = 0; i < prime; i++)
             ua_ring[(r + i) & (UA_N - 1u)] = 0;
@@ -1136,6 +1225,10 @@ static __attribute__((noinline)) void uac_tap(const int32_t *out, uint32_t n)   
     uint32_t w = ua_w, i;
     if (!uac.feed)
         return;
+#if FELUCCA_UAC_STEMS
+    if (usb_stems_on)                                   /* the stems' ring is fed instead (uac_stems_block) */
+        return;
+#endif
 #if FELUCCA_UAC_48K
     if (uac.ring48) {
         uac_tap48(out, n);
@@ -1238,6 +1331,171 @@ static uint32_t uac_packet(uint32_t *d)
     return n;
 }
 
+#if FELUCCA_UAC_STEMS
+/* the next stems packet into d (4 words a frame): uac_packet's rules on the stems' ring */
+static uint32_t uac_packet8(uint32_t *d)
+{
+    uint32_t n = 44u, r, fill, k, i, j, lo = UA_LO, hi = UA_HI;
+#if FELUCCA_UAC_48K
+    if (uac.r48) {                                      /* 48 frames a ms, no pattern */
+        n = 48u;
+        lo = UA_LO48;
+        hi = UA_HI48;
+    } else
+#endif
+    {
+        uac.acc += UAC_RATE % 1000u;
+        if (uac.acc >= 1000u) {
+            uac.acc -= 1000u;
+            n++;
+        }
+    }
+    if (!uac.go || uac.ring48 != uac.r48) {             /* not primed (at this rate) yet */
+        for (i = 0; i < n * UA8_W; i++)
+            d[i] = 0;
+        return n;
+    }
+    if (uac.fill_min > hi) {
+        n++;
+        uac.adj_up++;
+    } else if (uac.fill_min < lo) {
+        n--;
+        uac.adj_down++;
+    }
+    r = ua_r;
+    fill = ua_w - r;
+    RING_PUBLISH();                                     /* the slots after the index */
+    k = fill < n ? fill : n;
+    for (i = 0; i < k; i++)
+        for (j = 0; j < UA8_W; j++)
+            d[i * UA8_W + j] = ua_ring8[((r + i) & (UA_N - 1u)) * UA8_W + j];
+    if (k < n) {                                        /* an empty ring repeats the last frame */
+        uac.underruns++;
+        for (; i < n; i++)
+            for (j = 0; j < UA8_W; j++)
+                d[i * UA8_W + j] = k ? d[(k - 1u) * UA8_W + j] : last8[j];
+    }
+    for (j = 0; j < UA8_W; j++)
+        last8[j] = d[(n - 1u) * UA8_W + j];
+    RING_PUBLISH();
+    ua_r = r + k;
+    uac.pkts++;
+    uac.frames += n;
+    return n;
+}
+
+/* the audio ISR, a block of n (32) frames of the 8 planar channels (channel c at s + c * HALF_FRAMES) into the ring: as
+ * they are at 44.1 kHz; at 48, the polyphase FIR of uac_tap48 for each channel (12 taps, the one table) */
+static __attribute__((noinline)) void uac_stems_tap(const int16_t *s, uint32_t n)
+{
+    uint32_t w = ua_w, i, c;
+#if FELUCCA_UAC_48K
+    if (uac.ring48) {
+        uint32_t j, k = 0, h = rs8.w, ph = rs8.ph;
+        if (UA_N - (w - ua_r) < n + n / 8u + 2u) {      /* nobody reads: drop the block (<= n * 160 / 147 + 1) */
+            uac.overruns++;
+            return;
+        }
+        for (i = 0; i < n; i++) {
+            uint32_t at = h & (RS_H - 1u);
+            for (c = 0; c < 8u; c++)
+                rs8.h[c][at] = rs8.h[c][at + RS_H] = s[c * HALF_FRAMES + i];
+            h++;
+            at = (h - UAC_FIR_N) & (RS_H - 1u);         /* the window: oldest .. this frame */
+            do {
+                uint32_t *dst = &ua_ring8[((w + k++) & (UA_N - 1u)) * UA8_W];
+                const int fwd = ph < UAC_FIR_L / 2u;
+                for (c = 0; c < 8u; c++) {
+                    const int16_t *x = &rs8.h[c][at];
+                    int32_t a = 1 << (UAC_FIR_Q - 1);
+                    uint32_t v;
+                    if (fwd) {
+                        const int16_t *t = UAC_FIR[ph];
+                        for (j = UAC_FIR_N; j; j--, x++)
+                            a += (int32_t)*t++ * x[0];
+                    } else {
+                        const int16_t *t = &UAC_FIR[UAC_FIR_L - 1u - ph][UAC_FIR_N - 1u];
+                        for (j = UAC_FIR_N; j; j--, x++)
+                            a += (int32_t)*t-- * x[0];
+                    }
+                    v = (uint32_t)(uint16_t)uac_s16(a >> UAC_FIR_Q);
+                    if (c & 1u)
+                        dst[c >> 1] |= v << 16;
+                    else
+                        dst[c >> 1] = v;
+                }
+                ph += UAC_FIR_M;
+            } while (ph < UAC_FIR_L);
+            ph -= UAC_FIR_L;
+        }
+        rs8.w = h;
+        rs8.ph = ph;
+        RING_PUBLISH();
+        ua_w = w + k;
+        return;
+    }
+#endif
+    if (UA_N - (w - ua_r) < n) {                        /* nobody reads: drop the block */
+        uac.overruns++;
+        return;
+    }
+    for (i = 0; i < n; i++) {
+        uint32_t *dst = &ua_ring8[((w + i) & (UA_N - 1u)) * UA8_W];
+        for (c = 0; c < UA8_W; c++)
+            dst[c] = (uint32_t)(uint16_t)s[2u * c * HALF_FRAMES + i] |
+                     (uint32_t)(uint16_t)s[(2u * c + 1u) * HALF_FRAMES + i] << 16;
+    }
+    RING_PUBLISH();
+    ua_w = w + n;
+}
+
+static inline int uac_stems_live(void) { return usb_stems_on && uac.feed; }
+
+/* the module's stems for this render (HB host call): zeroed, once a render; 0: the computer takes no stems now */
+static int16_t *uac_stems_get(void)
+{
+    if (!uac_stems_live())
+        return 0;
+    if (!stems_taken) {
+        uint32_t i;
+        for (i = 0; i < 8u * HALF_FRAMES; i++)
+            uac_sbuf[i] = 0;
+        stems_taken = 1;
+    }
+    return uac_sbuf;
+}
+
+/* the audio ISR, after the mix's gain (g0 the block's first, g1 its last, Q12: as the mix has it, a step a frame): the module's
+ * stems with that gain, or, from a module without stems, the mix on 1 2; then into the ring, 32 frames at a time */
+static void uac_stems_block(const int32_t *mix, int32_t g0, int32_t g1)
+{
+    uint32_t i, c, b;
+    if (!uac_stems_live())
+        return;
+    if (!stems_taken) {
+        for (i = 0; i < 8u * HALF_FRAMES; i++)
+            uac_sbuf[i] = 0;
+        for (i = 0; i < HALF_FRAMES; i++) {
+            uac_sbuf[i] = (int16_t)uac_s16(mix[2u * i]);
+            uac_sbuf[HALF_FRAMES + i] = (int16_t)uac_s16(mix[2u * i + 1u]);
+        }
+    } else {
+        int32_t gq = g0 << 8, dg = g1 - g0;             /* Q20, as the mix's ramp */
+        for (i = 0; i < HALF_FRAMES; i++) {
+            int32_t g;
+            gq += dg;
+            g = gq >> 8;
+            for (c = 0; c < 8u; c++) {
+                int32_t v = ((int32_t)uac_sbuf[c * HALF_FRAMES + i] * g) >> 12;
+                uac_sbuf[c * HALF_FRAMES + i] = (int16_t)(v > 32767 ? 32767 : v < -32767 ? -32767 : v);
+            }
+        }
+    }
+    for (b = 0; b < HALF_FRAMES; b += 32u)
+        uac_stems_tap(&uac_sbuf[b], 32u);
+}
+#endif
+
 /* TIMER5, 2 kHz, also nested in the render: the host takes one packet per 1 ms frame; queue the
  * next one as soon as the last has gone (TxPktRdy clear). Not paced on SOF-pending (see usb_poll).
  * The ring is fed only while the host reads: it often selects alt 1 long before its first IN token,
@@ -1263,8 +1521,16 @@ static void uac_service(void)
     }
     uac.queued = 1;
     uac.wait = 0;
-    n = uac_packet(ep4tx);
-    fm1_usb_ep4_send(ep4tx, n * 4u);
+#if FELUCCA_UAC_STEMS
+    if (usb_stems_on) {
+        n = uac_packet8(ep4tx8);
+        fm1_usb_ep4_send(ep4tx8, n * 4u * UA8_W);
+    } else
+#endif
+    {
+        n = uac_packet(ep4tx);
+        fm1_usb_ep4_send(ep4tx, n * 4u);
+    }
     sie_wr(S_TXCSR1, 0x01);                             /* TxPktRdy (and UnderRun cleared) */
 }
 #endif
@@ -1462,5 +1728,42 @@ static void usb_mac_set(uint32_t on, uint32_t now_ms)
         usb_mac_build();
     RING_PUBLISH();
     usb_mac_on = (uint8_t)on;
+#if FELUCCA_UAC_STEMS
+    usb_stems_build();                                  /* (the stems' descriptors follow the order) */
+#endif
+}
+#endif
+
+#if FELUCCA_UAC_STEMS
+/* USB STEMS on / off (the main loop), as usb_mac_set: a host that has talked to the device reads it anew (off the bus, usb_retry
+ * attaches again a second later); a port that is a USB host now is left alone */
+static void usb_stems_set(uint32_t on, uint32_t now_ms)
+{
+    uint32_t replug;
+    on = !!on;
+    if (usb_stems_on == on)
+        return;
+    replug = usb.up && (usb.resets || usb.setups);
+#if FM1_USB_HOST
+    if (uh.on)
+        replug = 0;
+#endif
+    if (replug) {
+        usb.up = 0;
+        RING_PUBLISH();
+        usb.config = 0;
+        usb.suspended = 0;
+        usb.sx_on = 0;
+        usb.e0_tx = 0;
+        uac.e0_rx = 0;
+        uac_stream(0);
+        uac_rate_set(UAC_RATE);
+        fm1_usb_off();
+        usb.retry_ms = now_ms;
+    }
+    if (on)
+        usb_stems_build();
+    RING_PUBLISH();
+    usb_stems_on = (uint8_t)on;
 }
 #endif

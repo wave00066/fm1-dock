@@ -147,6 +147,10 @@ typedef struct hb_host {
     /* a panel module (HB_F_PANEL) with its own octave says the note its key 0 (F3) plays, n 0 none (the host's
      * octave): an SMK-37's outer keys, the host's, go on from it (a module checks size first) */
     void (*key_base)(uint32_t n);
+    /* USB STEMS: the host's zeroed 8 x 256 int16 planar buffer for this render's layers (0 when the option is off or
+     * the computer takes none); a module that fills it sends them as 8 USB channels (pad L R, noise L R, drone, acid,
+     * drums L R). Returns 0 otherwise: the mix goes on channels 1 2 */
+    int16_t *(*stems)(void);
 } hb_host_t;
 enum { HB_BOARD_FM1 = 0, HB_BOARD_SMK37 = 1 };
 /* the host has field f of hb_host_t (an older one ends before it) */

@@ -72,6 +72,7 @@
 #if !BOARD_SMK37
 #define FELUCCA_UAC_MAC FM1_USB_HOST            /* OPTIONS > USB MAC (usb.c): the FM-1's, after USB HOST */
 #define FELUCCA_UAC_MUTE FM1_USB_HOST           /* OPTIONS > REC MUTE (usb.c uac_mute): after USB MAC */
+#define FELUCCA_UAC_STEMS FM1_USB_HOST          /* OPTIONS > USB STEMS (usb.c): after REC MUTE */
 #endif
 #define APP_BOOT_HOOK hb_boot_hook
 #define APP_SYSEX hb_sysex
@@ -407,6 +408,7 @@ typedef struct {
 #define OPT_USBH_OFF (1u << 15)                 /* USB HOST OFF: the port is always a device (0, the default: a host) */
 #define OPT_USB_MAC_OFF (1u << 24)              /* USB MAC OFF: the usual interface order (0, the default: ON) */
 #define OPT_REC_MUTE (1u << 25)                 /* REC MUTE ON: silent while the computer records (0, the default) */
+#define OPT_STEMS (1u << 26)                    /* USB STEMS ON: the audio input as 8 channels (0, the default) */
 static st_t st;
 static uint32_t st_dirty, st_changed;
 
@@ -1007,12 +1009,18 @@ static int h_c1_wait(void) { return in_render ? cpu1_wait() : 0; }
 static uint32_t mod_key0;                       /* the note a panel module's key 0 plays (key_base), 0: the host's */
 static void h_key_base(uint32_t n) { mod_key0 = n < 128u ? n : 0u; }
 
+#if FELUCCA_UAC_STEMS
+static int16_t *h_stems(void) { return in_render ? uac_stems_get() : 0; }   /* 0: off, or the computer takes none */
+#else
+static int16_t *h_stems(void) { return 0; }
+#endif
+
 static const hb_host_t HOST = {
     HB_ABI, sizeof(hb_host_t), h_ms, h_ticks, hb_log, hb_log_u32,
     h_fill, h_text, h_cv_begin, cv_rect, cv_line, h_cv_pixel, h_cv_text, h_cv_blit,
     h_led, h_rand, mod_load, mod_save, h_midi_send, h_master, h_blit, h_text_w, h_bank_load, h_bank_save,
     h_sense_keys, h_key_sense, sense_cfg_set, h_bank_load_n, h_bank_save_n, h_bank_free, h_c1_run, h_c1_wait,
-    BOARD_SMK37 ? HB_BOARD_SMK37 : HB_BOARD_FM1, h_key_base,
+    BOARD_SMK37 ? HB_BOARD_SMK37 : HB_BOARD_FM1, h_key_base, h_stems,
 };
 
 /* ---- the sound: the module renders (and the EQ filters), the host measures */
@@ -1321,6 +1329,20 @@ static void usb_mac_toggle(void)                /* OPTIONS: at once, and kept (H
 }
 #endif
 
+/* ---- USB STEMS (usb.c usb_stems_set): the audio input as 8 channels (HYP-1's layers). OFF by default; a safe boot
+ * (OCT+) and the boot after a failed one keep it off this time. */
+#if FELUCCA_UAC_STEMS
+static void usb_stems_boot(uint32_t safe)
+{
+    if (!(st.spare[1] & OPT_STEMS))
+        return;
+    if (bootguard.failed || safe)
+        hb_log("USB STEMS ON, held this boot");
+    else
+        usb_stems_set(1, fm1_ms);
+}
+#endif
+
 /* ---- the screen: the host's line at the top, the picker */
 static void draw_top(int32_t oct)
 {
@@ -1344,19 +1366,19 @@ static void draw_top(int32_t oct)
 }
 
 /* the list, then OPTIONS (past the last module): the host's, ABOUT, then BLUETOOTH (the last line, as it was) */
-enum { O_CC7, O_MASTER_CC7, O_CH, O_LOCAL, O_EQ, O_KNOBS, O_AT, O_THRU, O_USBH, O_USBMAC, O_RECMUTE };
+enum { O_CC7, O_MASTER_CC7, O_CH, O_LOCAL, O_EQ, O_KNOBS, O_AT, O_THRU, O_USBH, O_USBMAC, O_RECMUTE, O_STEMS };
 #if BOARD_SMK37
 #define N_OPTS_HOST 8u                          /* (no DIN jack: no MIDI THRU, ABOUT in its place; no USB HOST) */
 #else
-#define N_OPTS_HOST (9u + FM1_USB_HOST + FELUCCA_UAC_MAC + FELUCCA_UAC_MUTE)   /* (USB HOST, USB MAC, REC MUTE:
+#define N_OPTS_HOST (9u + FM1_USB_HOST + FELUCCA_UAC_MAC + FELUCCA_UAC_MUTE + FELUCCA_UAC_STEMS)   /* (USB HOST, USB MAC, REC MUTE, USB STEMS:
                                                                              * after MIDI THRU, before ABOUT) */
 #endif
 #define O_ABOUT (N_OPTS_HOST - 1u)              /* the host's last: its page (draw_about) */
 #define N_OPTS (N_OPTS_HOST + hx_built)
 #if FELUCCA_UAC_MAC
-#define OPT_H 13u                               /* (thirteen lines above the footer) */
+#define OPT_H 12u                               /* (fourteen lines above the footer) */
 #define OPT_TY 0                                /* (the text in its line: capitals end 12 px down) */
-#define OPT_Y(i) (46u + (i) * OPT_H)
+#define OPT_Y(i) (44u + (i) * OPT_H)
 #define OPT_FOOT 216u
 #elif FM1_USB_HOST
 #define OPT_TY 2
@@ -1379,7 +1401,7 @@ static char *put_u(char *p, uint32_t v)         /* v in decimal; the end */
 }
 static void draw_opt_line(uint32_t o, uint32_t y, uint32_t on_it)
 {
-    static const char *const NAME[] = {"CC7 VOLUME", "MASTER CC7", "MIDI CH", "LOCAL", "EQ", "KNOBS CC", "AFTERTOUCH", "MIDI THRU", "USB HOST", "USB MAC", "REC MUTE"};
+    static const char *const NAME[] = {"CC7 VOLUME", "MASTER CC7", "MIDI CH", "LOCAL", "EQ", "KNOBS CC", "AFTERTOUCH", "MIDI THRU", "USB HOST", "USB MAC", "REC MUTE", "USB STEMS"};
     char v[8] = "OFF";
     uint32_t lit = 0, held = 0, opt = st.spare[1];
     uint16_t col;
@@ -1433,6 +1455,9 @@ static void draw_opt_line(uint32_t o, uint32_t y, uint32_t on_it)
 #endif
 #if FELUCCA_UAC_MUTE
     case O_RECMUTE: if ((lit = opt & OPT_REC_MUTE) != 0) v[0] = 'O', v[1] = 'N', v[2] = 0; break;
+#endif
+#if FELUCCA_UAC_STEMS
+    case O_STEMS: if ((lit = opt & OPT_STEMS) != 0) v[0] = 'O', v[1] = 'N', v[2] = 0; break;
 #endif
     default: if ((lit = opt & OPT_THRU) != 0) v[0] = 'O', v[1] = 'N', v[2] = 0; break;
     }
@@ -1538,6 +1563,12 @@ static void draw_picker(uint32_t sel)
 #if FELUCCA_UAC_MUTE
         if (sel == n_mods + O_RECMUTE) {        /* on REC MUTE: what ON does */
             draw_text_box(0, OPT_FOOT, 240, &FONT_S, "ON: SILENT WHILE PC RECORDS", C_OFF, 1);
+            return;
+        }
+#endif
+#if FELUCCA_UAC_STEMS
+        if (sel == n_mods + O_STEMS) {          /* on USB STEMS: what ON does */
+            draw_text_box(0, OPT_FOOT, 240, &FONT_S, "ON: 8 CH STEMS, USB RECONNECTS", C_OFF, 1);
             return;
         }
 #endif
@@ -2606,6 +2637,9 @@ static void rescue_late(void)
 #if FELUCCA_UAC_MAC
     usb_mac_on = 0;                             /* the rescue: the usual descriptors */
 #endif
+#if FELUCCA_UAC_STEMS
+    usb_stems_on = 0;
+#endif
     fm1_delay_ms(30);
     recovery_main();
 }
@@ -2797,6 +2831,9 @@ static void app_main(void)
 #endif
 #if FELUCCA_UAC_MAC
     usb_mac_boot(safe);
+#endif
+#if FELUCCA_UAC_STEMS
+    usb_stems_boot(safe);
 #endif
 #if FELUCCA_UAC_MUTE
     uac_mute_on = (st.spare[1] & OPT_REC_MUTE) != 0;
@@ -3088,6 +3125,11 @@ static void app_main(void)
                 } else if (o == O_RECMUTE) {    /* ON / OFF, at once and kept */
                     st.spare[1] ^= OPT_REC_MUTE;
                     uac_mute_on = (st.spare[1] & OPT_REC_MUTE) != 0;
+#endif
+#if FELUCCA_UAC_STEMS
+                } else if (o == O_STEMS) {      /* ON / OFF, at once and kept (the USB reconnects) */
+                    st.spare[1] ^= OPT_STEMS;
+                    usb_stems_set((st.spare[1] & OPT_STEMS) != 0, fm1_ms);
 #endif
                 }
                 if (o < N_OPTS_HOST)

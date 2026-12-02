@@ -16,7 +16,7 @@ static void hyp_render(int32_t *out, uint32_t n)
     uint32_t t0 = H->ticks(), i;
     if (n != HYP_BLOCK)
         return;
-    en_render(hyp_buf, n, 4096u);           /* (the host applies MASTER) */
+    en_render_stems(hyp_buf, n, 4096u, HB_HOST_HAS(H, stems) ? H->stems() : 0);   /* (the host applies MASTER) */
     for (i = 0; i < 2u * n; i++) {          /* HYP-1's 24 bits into the host's Q15, added */
         int32_t v = out[i] + (hyp_buf[i] >> 8);
         out[i] = v > 32767 ? 32767 : v < -32768 ? -32768 : v;

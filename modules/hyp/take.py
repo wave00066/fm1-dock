@@ -81,6 +81,8 @@ sub("dsp/amb.c", """    float *p = pl_buf;
     int k, i;""", """    pl_t *p = pl_buf;
     int k, i;""")
 sub("dsp/amb.c", """        pl_buf[i] = 0.0f;""", """        pl_buf[i] = 0;""")
+import stems                                    # the USB stems (stems.py): the engine hands its dry layers over
+stems.apply(out)
 for f in out.rglob("*.[ch]"):
     assert POOL not in f.read_text(), f
 print("hyp/: taken from", src)
