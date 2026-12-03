@@ -36,8 +36,17 @@ void en_render_stems(int32_t *out_lr, uint32_t n, uint32_t gain_q12, int16_t *st
  * stems off (stem_dst 0). No RAM of its own: the pad bus's buffers keep a snapshot. */
 static int16_t *stem_dst;                       /* the host's stems for this render, or 0 */
 static uint32_t stem_pos;                       /* the chunk's first frame in the render */
+/* A stem is 16 bit: a triangular dither of one step (two uniform draws, one xorshift) before the rounding, so the
+ * tails of a reverb, a pad fading out, sound smooth and not grainy. A layer that is exactly silent stays silent. */
+static uint32_t stem_rng = 2463534242u;
 static inline int16_t stem_q(float v)
 {
+    uint32_t x = stem_rng;
+    if (v == 0.0f)
+        return 0;
+    x ^= x << 13; x ^= x >> 17; x ^= x << 5;
+    stem_rng = x;
+    v += (float)(int32_t)((x & 0xFFFFu) - (x >> 16)) * (1.0f / 65536.0f);   /* -1 .. +1 step, triangular */
     return (int16_t)(v >= 32767.0f ? 32767 : v <= -32767.0f ? -32767 : (int32_t)(v + (v < 0.0f ? -0.5f : 0.5f)));
 }
 

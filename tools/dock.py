@@ -18,6 +18,7 @@ On an FM-1 (USB-MIDI; python-rtmidi: uv run --with python-rtmidi tools/dock.py .
                                        (a boot firmware, tools/hbboot.py: into the boot slot, then started)
   tools/dock.py deploy MOD.dock --syx OUT.syx            the same as a SysEx file (send it slowly)
   tools/dock.py modules | info | delete NAME | select NAME | safe | logs   [--port NAME]
+  tools/dock.py backup FILE | restore FILE      the modules' banks (patches), before and after an install
       (info: the build, the board, the chips, the free flash and RAM, as OPTIONS > ABOUT shows them)
   tools/dock.py send FILE [--arg N] [--port NAME]        a file into the RAM of the module playing (FM-1 SID:
                                        a .sid tune, played at once; --arg the subtune); never into flash
@@ -248,6 +249,14 @@ def device(a):
             why = f"the module's error {d[1]}" if d and d[0] == 11 else hd.status(d)
             raise SystemExit(f"{a.file}: {why} (at {step})")
         print(f"{a.file}: sent, {len(blob)} bytes (nothing written to flash)")
+    elif a.cmd == "backup":
+        got = hd.banks_backup(p)
+        Path(a.file).write_bytes(hd.banks_file(got))
+        print(f"{a.file}: {len(got)} banks (the patches and banks the modules keep: FM6's DX7 voices, PROPHET's, ...)")
+    elif a.cmd == "restore":
+        for slot, b in hd.banks_parse(Path(a.file).read_bytes()):
+            d = hd.bank_restore(p, b)
+            print(f"bank {slot}: {hd.status(d)}")
     else:
         cmd = {"delete": hd.DELETE, "select": hd.SELECT, "safe": hd.SAFE}[a.cmd]
         d = p.ask(cmd, hd.name24(a.name) if a.cmd != "safe" else b"", timeout=10.0)
@@ -280,10 +289,12 @@ def main():
     sd = sub.add_parser("send", help="a file to the module playing, into its RAM (FM-1 SID: a .sid tune, played at once)")
     sd.add_argument("file")
     sd.add_argument("--arg", type=int, default=0, help="for the module (FM-1 SID: the subtune, 0: the tune's own)")
-    for name in ("modules", "info", "delete", "select", "safe", "logs"):
+    for name in ("modules", "info", "delete", "select", "safe", "logs", "backup", "restore"):
         c = sub.add_parser(name)
         if name in ("delete", "select"):
             c.add_argument("name")
+        if name in ("backup", "restore"):
+            c.add_argument("file")
     for c in sub.choices.values():
         if c.prog.split()[-1] not in ("emu", "log"):
             c.add_argument("--port")

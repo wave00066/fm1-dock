@@ -953,11 +953,11 @@ static int h_bank_load(void *p, uint32_t n)
     hb_log_u32("bank loaded", cur);
     return 0;
 }
-static int bank_save_key(uint32_t key, const void *p, uint32_t n)
+static int bank_save_raw(uint32_t key, const void *p, uint32_t n)   /* (p in RAM, not necessarily the module's) */
 {
     uint32_t h[4] = {BANK_MAGIC, key, n, 0}, g[4], at, b, spare = 0, took;
     int rc;
-    if (!flash_ok || n > HB_BANK_MAX || !in_mod_ram(p, n))
+    if (!flash_ok || n > HB_BANK_MAX)
         return -1;
     at = bank_find(h[1], g);
     for (b = BANK_LO; !at && b + BANK_SIZE <= BANK_HI; b += BANK_SIZE) {
@@ -978,6 +978,10 @@ static int bank_save_key(uint32_t key, const void *p, uint32_t n)
         return rc;
     hb_log_u32("bank saved", key);
     return fl_write(at, (const uint8_t *)h, sizeof h);   /* the header last */
+}
+static int bank_save_key(uint32_t key, const void *p, uint32_t n)
+{
+    return in_mod_ram(p, n) ? bank_save_raw(key, p, n) : -1;
 }
 static int h_bank_save(const void *p, uint32_t n) { return bank_save_key(bank_key(0), p, n); }
 /* bank idx (1..HB_BANK_IDX_MAX): up to n of its bytes into p, their length (all of them, the CRC
@@ -1677,7 +1681,8 @@ static uint32_t find_key(uint32_t k)
  * pack7 as ota.c's). Over USB each one is answered (cmd | 0x40, the same seq, a status first);
  * over DIN nothing comes back, the sender paces itself (tools/hbdeploy.py). */
 enum { D_HELLO = 0x01, D_LIST = 0x02, D_INFO = 0x03, D_BEGIN = 0x10, D_DATA = 0x11, D_COMMIT = 0x12, D_ABORT = 0x13,
-       D_DELETE = 0x14, D_LOG = 0x20, D_SAFE = 0x21, D_SELECT = 0x22, D_MODULE = 0x23, D_RUN = 0x30, D_RESULT = 0x31 };
+       D_DELETE = 0x14, D_LOG = 0x20, D_SAFE = 0x21, D_SELECT = 0x22, D_MODULE = 0x23, D_RUN = 0x30, D_RESULT = 0x31,
+       D_BANK = 0x32 };
 enum { D_OK, D_BAD_CRC, D_BAD_HEAD, D_TOO_BIG, D_NO_SPACE, D_FLASH, D_VERIFY, D_MISSING, D_IDLE, D_NOT_FOUND,
        D_BAD_MSG, D_REFUSED };
 static const char *const D_TXT[] = {"DONE", "BAD CRC", "BAD HEADER", "TOO BIG", "NO SPACE", "FLASH ERROR",
@@ -2297,6 +2302,8 @@ static int hb_sysex(const uint8_t *p, uint32_t n)   /* platform_poll: a USB fram
 }
 
 static uint8_t d_msg[DF_MAX], d_out[DF_MAX];
+static uint8_t bk_on;                           /* a bank restore is receiving (the module is stopped, its RAM is the buffer) */
+static uint32_t bk_keep, bk_t, bk_got;          /* the module to bring back, the last chunk's time, the bytes received */
 static void d_reply(uint32_t cmd, uint32_t seq, const uint8_t *p, uint32_t n)
 {
     static uint8_t b[264];
@@ -2523,6 +2530,59 @@ static uint32_t deploy_frame(void)
         rn = 2;
         ch = 1;
         break;
+    case D_BANK: {                              /* the modules' banks (patches, a bank of DX7 voices), for backup and restore:
+                                                 * [op][slot][0][0][offset u32][chunk]: op 0 reads a chunk of the slot, 1 puts
+                                                 * one into a staging buffer (the module stops), 2 writes it into its bank */
+        uint32_t op = len >= 8u ? d_msg[0] : 99u, slot = len >= 8u ? d_msg[1] : 99u, off = len >= 8u ? rd32(d_msg + 4) : 0;
+        if (rx.on || len < 8u || slot >= (BANK_HI - BANK_LO) / BANK_SIZE) { r[0] = D_BAD_MSG; break; }
+        if (op == 0u) {                         /* a read: the reply carries the chunk (up to 192 bytes) */
+            uint8_t b[8 + 192];
+            uint32_t h[4], n;
+            memset(b, 0, sizeof b);
+            if (!flash_ok || st_read(BANK_LO + slot * BANK_SIZE, h, 16u) || h[0] != BANK_MAGIC || h[2] > HB_BANK_MAX) {
+                b[0] = D_NOT_FOUND;             /* an empty slot */
+                if (usb_src) d_reply(cmd, seq, b, 8);
+                return 0;
+            }
+            n = off < 16u + h[2] ? 16u + h[2] - off : 0;
+            if (n > 192u) n = 192u;
+            if (n && st_read(BANK_LO + slot * BANK_SIZE + off, b + 8, n)) { b[0] = D_FLASH; n = 0; }
+            b[1] = (uint8_t)slot;
+            wr32(b + 4, off);
+            if (usb_src) d_reply(cmd, seq, b, 8u + n);
+            return 0;
+        }
+        if (op == 1u) {                         /* a put: the staging buffer is module RAM, so the module stops first */
+            uint32_t n = len - 8u;
+            if (n > 192u || off > 16u + HB_BANK_MAX || off + n > 16u + HB_BANK_MAX) { r[0] = D_TOO_BIG; break; }
+            if (!bk_on) {
+                if (off != 0) { r[0] = D_IDLE; break; }
+                bk_keep = mods[cur].key;
+                stop_module();
+                bk_on = 1;
+                hb_log("bank restore: receiving");
+            }
+            memcpy(RX_BUF + off, d_msg + 8, n);
+            bk_t = fm1_ms;
+            bk_got = off + n > bk_got ? off + n : bk_got;
+            break;
+        }
+        if (op == 2u) {                         /* the commit: checked, then written into the bank of its key */
+            const uint32_t *h = (const uint32_t *)RX_BUF;
+            if (!bk_on) { r[0] = D_IDLE; break; }
+            if (h[0] != BANK_MAGIC || h[2] > HB_BANK_MAX || bk_got != 16u + h[2]) r[0] = D_BAD_HEAD;
+            else if (crc_upd(0, RX_BUF + 16, h[2]) != h[3]) r[0] = D_BAD_CRC;
+            else r[0] = bank_save_raw(h[1], RX_BUF + 16, h[2]) == 0 ? D_OK : D_FLASH;
+            hb_log_u32("bank restore", r[0]);
+            bk_on = 0;
+            bk_got = 0;
+            d_restart(bk_keep);
+            ch = 1;
+            break;
+        }
+        r[0] = D_BAD_MSG;
+        break;
+    }
     case D_MODULE: {                            /* [payload]: to the module playing (its data(): a tune for FM-1 SID) */
         const hb_module_t *m = hb_active;
         int rc;
@@ -2551,6 +2611,13 @@ static uint32_t deploy_tick(void)               /* the main loop's: a frame, the
         ch = deploy_frame();
     if (rx.t_reboot && fm1_ms - rx.t_reboot > 300u)
         hb_boot_now();
+    if (bk_on && fm1_ms - bk_t > 15000u) {
+        hb_log("bank restore: timed out");
+        bk_on = 0;
+        bk_got = 0;
+        d_restart(bk_keep);
+        ch = 1;
+    }
     if (rx.on && fm1_ms - rx.t_last > 15000u) {
         hb_log("deploy: timed out");
         rx_end(D_MISSING);

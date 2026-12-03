@@ -96,6 +96,11 @@ python3 fm1_install.py fm1-dock-0.8.2-usbhostN.fwsc    # Windows: python; it ask
 after power-on, with the port already a USB host (step 3). Otherwise try another data cable and port, without a hub,
 or switch on holding **OCT−** (the USB rescue) and run the installer again.
 
+**Keep your patches:** an install can wipe what the modules keep in the FM-1's flash (FM6's DX7 voices, PROPHET's
+programs). Before it: `python3 tools/dock.py backup patches.bak` (the FM-1 as in step 3, then it asks nothing and
+writes the file); after it: `python3 tools/dock.py restore patches.bak`. Each module is stopped for a moment while its
+bank is written, then starts again. (Python 3.14 on a Mac: `python3.14`.)
+
 **Going back:** install an earlier release the same way, or any other firmware with the
 [FM-1 Firmware Hub](https://fm1.designburgapps.com). Installing firmware is at your own risk.
 
@@ -131,7 +136,7 @@ example ASIO4ALL or FlexASIO).
 | --- | --- |
 | **USB MAC** | **ON by default**, kept. Some Macs (macOS 13–15) show the FM-1's MIDI port but no audio input; ON puts the audio streaming interface before the MIDI one (felucca-bsp's `FELUCCA_UAC_MIDI_LAST` layout; MIDI stays listed, 44.1 and 48 kHz). It applies to every computer, as the FM-1 cannot tell them apart; OFF: the usual order. A change restarts the USB connection at once. Windows may set the FM-1 up again and rename its input. **OCT+ at power-on** keeps the usual order that time (**HELD**). |
 | **REC MUTE** | OFF by default, kept. ON: while a computer takes the USB audio, the FM-1's **speaker and headphone output** are silent, to listen on the computer only; the recording is unchanged. The sound is back when the stream stops (the program closed) or the cable is out. |
-| **USB STEMS** | ON by default, kept (the USB reconnects when it changes). ON: the audio input has **8 channels** instead of 2, at 44.1 and 48 kHz: 1-2 pad, 3-4 noise, 5 drone, 6 acid (bass), 7-8 drums. HYP-1 only (another module sends its mix on 1-2). The stems are dry (no reverb, echo or master effects: add them in the DAW); kick pump, mutes, solos and MASTER apply. Set the input to 8 mono channels. macOS: Audio MIDI Setup shows 8 channels; Windows may not accept a multichannel USB Audio 1.0 device. A safe boot (OCT+) keeps it off this time; OFF gives the usual stereo input. Untested on the chip: first build. |
+| **USB STEMS** | ON by default, kept (the USB reconnects when it changes). ON: the audio input has **8 channels** instead of 2, at 44.1 and 48 kHz: 1-2 pad, 3-4 noise, 5 drone, 6 acid (bass), 7-8 drums. HYP-1 only (another module sends its mix on 1-2). The stems are dry (no reverb, echo or master effects: add them in the DAW); kick pump, mutes, solos and MASTER apply. Set the input to 8 mono channels. For the best quality record at **44.1 kHz** (no conversion at all; at 48 kHz the stems go through a 6-tap resampler, flat within 0.5 dB to 15 kHz). The 16-bit stems carry a one-step triangular dither, so reverb tails fade smoothly. macOS: Audio MIDI Setup shows 8 channels; Windows may not accept a multichannel USB Audio 1.0 device. A safe boot (OCT+) keeps it off this time; OFF gives the usual stereo input. Untested on the chip: first build. |
 
 Without REC MUTE, a plug in the FM-1's headphone socket switches its speaker off.
 

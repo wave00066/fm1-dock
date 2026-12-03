@@ -1402,14 +1402,14 @@ static __attribute__((noinline)) void uac_stems_tap(const int16_t *s, uint32_t n
             for (c = 0; c < 8u; c++)
                 rs8.h[c][at] = rs8.h[c][at + RS_H] = s[c * HALF_FRAMES + i];
             h++;
-            at = (h - 4u) & (RS_H - 1u);                /* the window: the newest 4, the output between the middle two */
+            at = (h - 6u) & (RS_H - 1u);                /* the window: the newest 6, the output after the third */
             do {
                 uint32_t *dst = &ua_ring8[((w + k++) & (UA_N - 1u)) * UA8_W];
                 const int16_t *t = UAC_CR[ph];
-                const int32_t t0 = t[0], t1 = t[1], t2 = t[2], t3 = t[3];
+                const int32_t t0 = t[0], t1 = t[1], t2 = t[2], t3 = t[3], t4 = t[4], t5 = t[5];
                 for (c = 0; c < 8u; c++) {
                     const int16_t *x = &rs8.h[c][at];
-                    uint32_t v = (uint32_t)(uint16_t)uac_s16((t0 * x[0] + t1 * x[1] + t2 * x[2] + t3 * x[3] + 8192) >> 14);
+                    uint32_t v = (uint32_t)(uint16_t)uac_s16((t0 * x[0] + t1 * x[1] + t2 * x[2] + t3 * x[3] + t4 * x[4] + t5 * x[5] + 8192) >> 14);
                     if (c & 1u)
                         dst[c >> 1] |= v << 16;
                     else

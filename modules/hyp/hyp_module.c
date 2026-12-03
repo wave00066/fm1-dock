@@ -11,14 +11,20 @@
 
 #define HYP_BLOCK 256u
 static int32_t hyp_buf[2u * HYP_BLOCK];
+static uint32_t hyp_rng = 2463534242u;
 static void hyp_render(int32_t *out, uint32_t n)
 {
     uint32_t t0 = H->ticks(), i;
     if (n != HYP_BLOCK)
         return;
     en_render_stems(hyp_buf, n, 4096u, HB_HOST_HAS(H, stems) ? H->stems() : 0);   /* (the host applies MASTER) */
-    for (i = 0; i < 2u * n; i++) {          /* HYP-1's 24 bits into the host's Q15, added */
-        int32_t v = out[i] + (hyp_buf[i] >> 8);
+    for (i = 0; i < 2u * n; i++) {          /* HYP-1's 24 bits into the host's Q15, added (a triangular dither of one step: */
+        int32_t s = hyp_buf[i], v;          /* the tails, not grainy; digital silence stays silent) */
+        if (s) {
+            hyp_rng ^= hyp_rng << 13; hyp_rng ^= hyp_rng >> 17; hyp_rng ^= hyp_rng << 5;
+            s += (int32_t)(hyp_rng & 0xFFu) - (int32_t)((hyp_rng >> 8) & 0xFFu);
+        }
+        v = out[i] + (s >> 8);
         out[i] = v > 32767 ? 32767 : v < -32768 ? -32768 : v;
     }
     hyp_load(H->ticks() - t0);

@@ -20,6 +20,7 @@ MAN = bytes([0x7D, 0x48, 0x42])                 # 7D: non-commercial; "HB"
 HELLO, LIST, BEGIN, DATA, COMMIT, ABORT, DELETE, LOG, SAFE, SELECT = 0x01, 0x02, 0x10, 0x11, 0x12, 0x13, 0x14, 0x20, 0x21, 0x22
 RUN, RESULT = 0x30, 0x31                       # probes (tools/probe.py): RUN in place of COMMIT, from RAM
 INFO = 0x03                                    # the unit and the build (dock.c info_fill; fm1-dock after 0.8)
+BANK = 0x32                                    # the modules' banks: read a chunk, put one, commit (backup / restore)
 MODULE = 0x23                                  # a payload for the module playing (its data(): FM-1 SID takes a tune)
 STATUS = ["done", "bad CRC", "bad header", "too big", "no space", "flash error", "verify failed", "data missing",
           "not started", "not found", "bad message", "refused"]
@@ -301,3 +302,65 @@ def log_text(p):
         out += chunk
         frm = at + len(chunk)
     return out.decode("latin-1"), h
+
+
+BANK_SLOTS = 9                                  # dock.c: the bank area, 8 KiB each
+BANK_FILE_MAGIC = b"HBBK1\0\0\0"               # a backup file: magic, then [slot u8][length u16][bytes] a bank each
+BANK_CHUNK = 192
+
+
+def bank_read(p, slot):
+    """the whole bank in a slot (its 16-byte header and the bytes), or None when the slot is empty"""
+    out = bytearray()
+    while True:
+        d = p.ask(BANK, struct.pack("<BBHI", 0, slot, 0, len(out)))
+        if d[0] == 9:                           # D_NOT_FOUND: an empty slot
+            return None
+        if d[0] != 0:
+            raise SystemExit(f"bank {slot}: {status(d)}")
+        chunk = bytes(d[8:])
+        if not chunk:
+            break
+        out += chunk
+        if len(out) >= 16 and len(out) >= 16 + struct.unpack_from("<I", out, 8)[0]:
+            break
+    return bytes(out)
+
+
+def banks_backup(p, say=print):
+    """[(slot, bytes)] of every bank in use"""
+    got = []
+    for slot in range(BANK_SLOTS):
+        b = bank_read(p, slot)
+        if b:
+            n = struct.unpack_from("<I", b, 8)[0]
+            say(f"bank {slot}: {n} bytes")
+            got.append((slot, b))
+    return got
+
+
+def banks_file(got):
+    out = bytearray(BANK_FILE_MAGIC)
+    for slot, b in got:
+        out += struct.pack("<BH", slot, len(b)) + b
+    return bytes(out)
+
+
+def banks_parse(blob):
+    if blob[:8] != BANK_FILE_MAGIC:
+        raise SystemExit("not a bank backup file (tools/dock.py backup)")
+    got, i = [], 8
+    while i + 3 <= len(blob):
+        slot, n = struct.unpack_from("<BH", blob, i)
+        got.append((slot, blob[i + 3:i + 3 + n]))
+        i += 3 + n
+    return got
+
+
+def bank_restore(p, b):
+    """one bank back: put in chunks, then commit (the module stops, and starts again after)"""
+    for at in range(0, len(b), BANK_CHUNK):
+        d = p.ask(BANK, struct.pack("<BBHI", 1, 0, 0, at) + b[at:at + BANK_CHUNK], timeout=2.0)
+        if d[0] != 0:
+            return d
+    return p.ask(BANK, struct.pack("<BBHI", 2, 0, 0, 0), timeout=10.0)
