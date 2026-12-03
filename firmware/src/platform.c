@@ -228,6 +228,15 @@ static void midi_send(uint32_t st, uint32_t d1, uint32_t d2)   /* from the main 
 
 /* ---- the timer: 10 kHz key scan, milliseconds, USB at 2 kHz. It outranks the audio ISR; nested in a
  * render it only scans, counts and feeds the USB audio stream (as sloopDX main.c) */
+/* USB STEMS: a packet of up to 784 bytes is on the wire for ~0.55 ms of each 1 ms frame (JIANT FM 0.9.10 found it:
+ * (bytes + 9) x 8 x 1.04 / 12 MHz), and the next can only be queued after it has gone, before the next IN token.
+ * Polled every 0.5 ms, a phase that fell in that gap let tokens find nothing, the ring overran and 32-frame blocks
+ * were dropped in bursts: crackle in every stem. So the stream is served every tick (0.1 ms) while the stems are on. */
+#if FELUCCA_UAC_STEMS
+#define UAC_STEMS_FAST() (usb_stems_on)
+#else
+#define UAC_STEMS_FAST() 0
+#endif
 static volatile uint8_t in_audio;
 void fm1_timer5_irq(void)
 {
@@ -246,10 +255,12 @@ void fm1_timer5_irq(void)
     if (++sub == 10u)
         sub = 0;
     if (in_audio) {
-        if (usb_due)
+        if (usb_due || UAC_STEMS_FAST())
             uac_service();
         return;
     }
+    if (!owed && UAC_STEMS_FAST())
+        uac_service();                          /* (an owed poll runs it itself: usb_poll) */
     if (owed) {
         usb_poll();
 #ifdef APP_T5_POLL

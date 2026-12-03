@@ -1491,6 +1491,11 @@ static void uac_stems_block(const int32_t *mix, int32_t g0, int32_t g1)
  * next one as soon as the last has gone (TxPktRdy clear). Not paced on SOF-pending (see usb_poll).
  * The ring is fed only while the host reads: it often selects alt 1 long before its first IN token,
  * and a recorder may stop reading without going back to alt 0 (a packet waiting > 20 ms). */
+#if FELUCCA_UAC_STEMS
+#define UAC_WAIT_LIM (usb_stems_on ? 200u : 40u)       /* (20 ms: 2 kHz calls, or the stems' 10 kHz) */
+#else
+#define UAC_WAIT_LIM 40u
+#endif
 static void uac_service(void)
 {
     uint32_t csr, n;
@@ -1499,7 +1504,7 @@ static void uac_service(void)
     sie_wr(S_INDEX, 4);
     csr = sie_rd(S_TXCSR1);
     if (csr & 0x01u) {                                  /* still queued */
-        if (uac.wait < 255u && ++uac.wait == 40u && uac.flowing) {
+        if (uac.wait < 255u && ++uac.wait == UAC_WAIT_LIM && uac.flowing) {
             uac.flowing = 0;
             uac.stalls++;
         }
