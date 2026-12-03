@@ -1850,7 +1850,7 @@ static void info_fill(uint8_t *b)               /* [0] the status, then the reco
 
 /* ABOUT's page: the version, then info_fill's, then each module (name, vN, KiB; built in: the sine). SELECT /
  * PRESETS scroll, HOME: OPTIONS again */
-#define AB_FIXED 7u                             /* the lines above the modules */
+#define AB_FIXED 9u                             /* the lines above the modules */
 #define AB_ROWS 10u                             /* on the screen at once, 18 px each */
 static char *put_x(char *p, uint32_t v, uint32_t n) { while (n--) *p++ = "0123456789ABCDEF"[v >> 4u * n & 15u]; *p = 0; return p; }
 static char *put_kib(char *p, const char *s, uint32_t v) { return put_u(put_s(p, s), v >> 10); }
@@ -1886,6 +1886,21 @@ static void draw_about(uint32_t top)
                 p = put_x(p, in[IN_ADDR + k], 2);
                 if (k) *p++ = ':';
             }
+            break;
+        case 7:                                 /* the whole audio interrupt: its worst block, the blocks never rendered */
+            p = put_s(p, "ISR worst ");
+            p = put_u(p, isr_worst * 100u / BLOCK_TICKS);
+            p = put_s(p, "%  lost ");
+            put_u(p, audio_lost);
+            break;
+        case 8:                                 /* the USB audio stream: ring empty / full, no packet ready, steering */
+#if FELUCCA_UAC
+            p = put_s(p, "USB und "); p = put_u(p, uac.underruns);
+            p = put_s(p, " ovr "); p = put_u(p, uac.overruns);
+            p = put_s(p, " mis "); put_u(p, uac.missed);
+#else
+            put_s(p, "USB audio -");
+#endif
             break;
         default: {
             const hb_entry_t *m = &mods[top + i - AB_FIXED];
