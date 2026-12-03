@@ -370,6 +370,22 @@ static void scan_slots(void)
         hb_log_u32("boot firmware gone (an install, or a release): forgotten", dt_write(e, m));
         dt_load();
     }
+#if !BOARD_SMK37
+    if (!dt_boot()) {                           /* a deployed entry whose module is gone (an interrupted write, flash that was */
+        static hb_slot_t e[HB_SLOTS];           /* written over) reads "SLOT ?  BAD HEADER" for ever: no name to delete it by. */
+        uint32_t m = 0;                         /* Nothing can run from it: the table forgets it (one write). A module that */
+        for (i = 0; i < dt.n; i++)              /* is only BAD CRC keeps its place and its name: deploy it again. */
+            if (dt.s[i].magic == HB_SLOT_MAGIC && check_module(&dt.s[i], DP_LO, DP_HI) == M_BAD_HEAD)
+                continue;
+            else if (m < HB_SLOTS)
+                e[m++] = dt.s[i];
+        if (m != dt.n) {
+            hb_log_u32("deployed slots with no module left: forgotten", dt.n - m);
+            if (dt_write(e, m) == 0u)           /* (D_OK) */
+                dt_load();
+        }
+    }
+#endif
     for (i = 0; i < HB_SLOTS && !dt_boot() && t[i].magic == HB_SLOT_MAGIC; i++)
         add_slot(&t[i], K_IMAGE, HB_AREA_LO, HB_AREA_HI);   /* (a boot firmware is where the image's were) */
     for (i = 0; i < dt.n; i++)
